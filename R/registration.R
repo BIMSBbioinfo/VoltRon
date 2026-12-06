@@ -540,7 +540,7 @@ getSideBar <- function(params = NULL) {
              title = 
                paste0(
                  "The global Structural Similarity Index Measure (SSIM) ", 
-                 "calculated by the arithmetic mean of local SSIM scores of each", 
+                 "calculated by the arithmetic mean of local SSIM scores of each ", 
                  "overlapping tiles from aligned images."
                )
       )),
