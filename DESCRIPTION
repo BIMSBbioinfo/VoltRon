@@ -1,7 +1,7 @@
 Package: VoltRon
 Type: Package
 Title: VoltRon for Spatial Omics Data Integration and Analysis
-Version: 0.3.2
+Version: 0.3.3
 Depends: R (>= 4.6.0)
 Author@R: 
 	person("Artür", "Manukyan", 
@@ -111,4 +111,4 @@ Remotes:
 Config/testthat/edition: 3
 LazyData: true
 LazyDataCompression: gzip
-Config/roxygen2/version: 8.1.0
+Config/roxygen2/version: 8.1.1
