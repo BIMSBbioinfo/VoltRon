@@ -50,8 +50,11 @@ registerSpatialData <- function(
     channel_names <- vrImageChannelNames(spat[[assayname]], 
                                          return.report = FALSE)
     if(is.null(channel_names)) {
-      list(points = vrSpatial(coords = vrCoordinates(spat[[assayname]]),
-                            main_channel = "points"))
+      # list(points = vrSpatial(coords = vrCoordinates(spat[[assayname]]),
+      #                       main_channel = "points"))
+      img <- rasterizePoints(coords[,1], coords[,2], dx = 2, blur = 1)
+      img <- magick::image_read(as.raster(img/max(img)))
+      list(rasterized_points = magick::image_resize(img, geometry = "300x"))
     } else {
       sapply(
         channel_names,
@@ -82,7 +85,7 @@ registerSpatialData <- function(
   orig_image_channelname_list <- lapply(spatdata_list, function(spat) {
     assayname <- vrAssayNames(spat)
     channels <- vrImageChannelNames(spat[[assayname]], return.report = FALSE)
-    if(is.null(channels)) "points" else channels
+    if(is.null(channels)) "rasterized_points" else channels
   })
 
   ## Parameters ####
@@ -2281,6 +2284,7 @@ getImageOutput <- function(
 
         # transform image and keypoints
         img <- image_list[[i]][[input[[paste0("channel_", type, "_image", i)]]]]
+        print(img)
         img_trans <- transformImageKeypoints(
           img,
           keypoints,
@@ -2666,6 +2670,76 @@ convertToSitkImage <- function(img){
   dim(img_data) <- dim_img
   img_data <- aperm(img_data, c(2,3,1))
   SimpleITK::as.image(img_data, isVector = TRUE)
+}
+
+####
+# Managing Points ####
+####
+
+rasterizePoints <- function(x, y, g = 1, dx = 30, blur = NULL, expand = 1.1, wavelet_magnitude = FALSE,
+         use_windowing = TRUE, blur_um = NULL) {
+  x <- as.numeric(x); y <- as.numeric(y)
+  n <- length(x)
+  if (length(y) != n) stop("x and y must have the same length")
+  if (n < 1L) stop("there are no cells to rasterize")
+  if (!is.numeric(dx) || length(dx) != 1L || !is.finite(dx) || dx <= 0) stop("dx must be a positive number")
+  if (!is.numeric(expand) || length(expand) != 1L || !is.finite(expand) || expand <= 0)
+    stop("expand must be a positive number")
+  
+  # kernel width in pixels
+  if (!is.null(blur_um)) {
+    if (!is.null(blur)) stop("give the kernel width either as blur (in pixels) or as blur_um (in the ",
+                             "units of x and y), not both")
+    blur <- as.numeric(blur_um) / (2 * dx)
+  } else if (is.null(blur)) {
+    blur <- 1
+  }
+  blur <- as.numeric(blur)
+  if (!length(blur) || anyNA(blur) || any(!is.finite(blur)) || any(blur <= 0))
+    stop("blur must be a positive number, or a vector of them")
+  if (wavelet_magnitude && any(blur != sort(blur, decreasing = TRUE)))
+    stop("when using wavelet_magnitude, blur must be sorted from greatest to least")
+  
+  # weights: recycled to the cells, and min-max normalized unless all ones
+  g <- rep_len(as.numeric(g), n)
+  if (!isTRUE(all(g == 1))) {
+    rng <- max(g) - min(g)
+    if (isTRUE(rng == 0)) rng <- 1
+    g <- (g - min(g)) / rng
+  }
+  
+  # cells with a missing coordinate are ignored
+  keep <- !is.na(x) & !is.na(y)
+  if (!all(keep)) {
+    warning("ignoring ", sum(!keep), " cells with a missing coordinate")
+    x <- x[keep]; y <- y[keep]; g <- g[keep]
+  }
+  if (!length(x)) stop("there are no cells with finite coordinates")
+  if (any(!is.finite(x)) || any(!is.finite(y))) stop("the coordinates must be finite")
+  
+  gx <- pixel_axis(x, dx, expand)
+  gy <- pixel_axis(y, dx, expand)
+  M <- .rasterize(x, y, g, gx, gy, dx, blur, isTRUE(use_windowing), isTRUE(wavelet_magnitude))
+  if (wavelet_magnitude) M <- abs(M)
+  M
+}
+
+pixel_axis <- function(v, dx, expand) {
+  lo <- min(v); hi <- max(v)
+  start <- (lo + hi) / 2 - (hi - lo) / 2 * expand
+  stop_ <- (lo + hi) / 2 + (hi - lo) / 2 * expand
+  n <- ceiling((stop_ - start) / dx)
+  if (!is.finite(n) || n < 1)
+    stop("the image grid is empty: the cells must span a nonzero extent in x and y")
+  if (n > 2^28) stop("the image grid would have ", n, " pixels along one axis: increase dx")
+  out <- numeric(n)
+  out[1L] <- start
+  if (n >= 2) {
+    out[2L] <- start + dx
+    delta <- out[2L] - start
+    if (n >= 3) out[3:n] <- start + (2:(n - 1)) * delta
+  }
+  out
 }
 
 ####

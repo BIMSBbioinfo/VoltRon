@@ -185,6 +185,25 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// rasterize_points
+NumericVector rasterize_points(NumericVector x, NumericVector y, NumericVector w, NumericVector X, NumericVector Y, double dx, NumericVector blur, bool windowing, bool wavelet);
+RcppExport SEXP _VoltRon_rasterize_points(SEXP xSEXP, SEXP ySEXP, SEXP wSEXP, SEXP XSEXP, SEXP YSEXP, SEXP dxSEXP, SEXP blurSEXP, SEXP windowingSEXP, SEXP waveletSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< NumericVector >::type x(xSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type w(wSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type X(XSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type Y(YSEXP);
+    Rcpp::traits::input_parameter< double >::type dx(dxSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type blur(blurSEXP);
+    Rcpp::traits::input_parameter< bool >::type windowing(windowingSEXP);
+    Rcpp::traits::input_parameter< bool >::type wavelet(waveletSEXP);
+    rcpp_result_gen = Rcpp::wrap(rasterize_points(x, y, w, X, Y, dx, blur, windowing, wavelet));
+    return rcpp_result_gen;
+END_RCPP
+}
 // build_snn_rank
 Rcpp::List build_snn_rank(Rcpp::IntegerMatrix neighbors);
 RcppExport SEXP _VoltRon_build_snn_rank(SEXP neighborsSEXP) {
@@ -230,6 +249,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_VoltRon_manual_registeration_matrix", (DL_FUNC) &_VoltRon_manual_registeration_matrix, 6},
     {"_VoltRon_applyRcppMapping", (DL_FUNC) &_VoltRon_applyRcppMapping, 3},
     {"_VoltRon_generateOverlapMask", (DL_FUNC) &_VoltRon_generateOverlapMask, 3},
+    {"_VoltRon_rasterize_points", (DL_FUNC) &_VoltRon_rasterize_points, 9},
     {"_VoltRon_build_snn_rank", (DL_FUNC) &_VoltRon_build_snn_rank, 1},
     {"_VoltRon_build_snn_number", (DL_FUNC) &_VoltRon_build_snn_number, 1},
     {"_VoltRon_replacePatternInRcppVectorWrapper", (DL_FUNC) &_VoltRon_replacePatternInRcppVectorWrapper, 3},

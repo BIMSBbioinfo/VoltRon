@@ -41,6 +41,10 @@ generateOverlapMask <- function(dsize, trans_mat, ssize) {
     .Call('_VoltRon_generateOverlapMask', PACKAGE = 'VoltRon', dsize, trans_mat, ssize)
 }
 
+.rasterize <- function(x, y, w, X, Y, dx, blur, windowing, wavelet) {
+    .Call('_VoltRon_rasterize_points', PACKAGE = 'VoltRon', x, y, w, X, Y, dx, blur, windowing, wavelet)
+}
+
 build_snn_rank <- function(neighbors) {
     .Call('_VoltRon_build_snn_rank', PACKAGE = 'VoltRon', neighbors)
 }
