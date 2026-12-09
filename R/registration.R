@@ -44,35 +44,15 @@ registerSpatialData <- function(
     register_ind <- 2
   }
 
-  # get images from the list of objects
-  orig_image_query_list_full <- lapply(spatdata_list, function(spat) {
-    assayname <- vrAssayNames(spat)
-    channel_names <- vrImageChannelNames(spat[[assayname]], 
-                                         return.report = FALSE)
-    if(is.null(channel_names)) {
-      # list(points = vrSpatial(coords = vrCoordinates(spat[[assayname]]),
-      #                       main_channel = "points"))
-      img <- rasterizePoints(coords[,1], coords[,2], dx = 2, blur = 1)
-      img <- magick::image_read(as.raster(img/max(img)))
-      list(rasterized_points = magick::image_resize(img, geometry = "300x"))
-    } else {
-      sapply(
-        channel_names,
-        function(chan) {
-          img <- vrImages(spat[[assayname]], channel = chan, as.raster = TRUE)
-          if(is.null(img)){
-            img <- vrSpatial(coords = vrCoordinates(spat[[assayname]]), 
-                             main_channel = "points")
-          } else if(!inherits(img, "ImageArray")) {
-            img <- magick::image_read(img)
-          }
-          img
-        },
-        USE.NAMES = TRUE
-      ) 
-    }
-  })
-  
+  # get images from the list of objects, spatial points of objects
+  # without images are rasterized into images
+  orig_image_data_list <- lapply(spatdata_list, getRegistrationImages)
+  orig_image_query_list_full <- lapply(orig_image_data_list, `[[`, "images")
+
+  # parameters mapping coordinates to pixels of rasterized images,
+  # NULL for objects with images
+  orig_image_raster_list <- lapply(orig_image_data_list, `[[`, "raster")
+
   # get representative images
   orig_image_query_list <- lapply(
     orig_image_query_list_full,
@@ -80,13 +60,9 @@ registerSpatialData <- function(
       return(spat_img[[1]])
     }
   )
-  
+
   # image channel names
-  orig_image_channelname_list <- lapply(spatdata_list, function(spat) {
-    assayname <- vrAssayNames(spat)
-    channels <- vrImageChannelNames(spat[[assayname]], return.report = FALSE)
-    if(is.null(channels)) "rasterized_points" else channels
-  })
+  orig_image_channelname_list <- lapply(orig_image_query_list_full, names)
 
   ## Parameters ####
   if (!is.null(keypoints)) {
@@ -115,7 +91,8 @@ registerSpatialData <- function(
       mapping_parameters = mapping_parameters,
       image_list = orig_image_query_list,
       image_list_full = orig_image_query_list_full,
-      channel_names = orig_image_channelname_list
+      channel_names = orig_image_channelname_list,
+      raster_list = orig_image_raster_list
     ))
   }
 
@@ -339,7 +316,8 @@ registerSpatialData <- function(
           centre,
           input,
           reg_mode = ifelse(input$automatictag, "auto", "manual"),
-          image_list = orig_image_query_list
+          image_list = orig_image_query_list,
+          raster_list = orig_image_raster_list
         )
       )
       
@@ -1171,6 +1149,7 @@ initiateParameterPanels <- function(
 #' @param reg_mode the registration mode, either "auto" or "manual"
 #' @param image_list the list of query/ref images
 #' @param aligned_image_list the list of aligned query/ref images
+#' @param raster_list the list of rasterization parameters, NULL for objects with images
 #'
 #' @noRd
 getRegisteredObject <- function(
@@ -1181,7 +1160,8 @@ getRegisteredObject <- function(
   input,
   reg_mode = "manual",
   image_list = NULL,
-  aligned_image_list = NULL
+  aligned_image_list = NULL,
+  raster_list = NULL
 ) {
   # initiate registered VoltRon objects
   ref_ind <- centre
@@ -1222,7 +1202,10 @@ getRegisteredObject <- function(
           input = input,
           reg_mode = reg_mode,
           ref_extension = ref_extension,
-          query_extension = query_extension
+          query_extension = query_extension,
+          query_image = image_list[[i]],
+          query_raster = raster_list[[i]],
+          ref_raster = raster_list[[ref_ind]]
         )
       }
       registered_sr[[i]] <- obj_list[[i]]
@@ -1243,6 +1226,7 @@ getRegisteredObject <- function(
 #' @param reg_mode the registration mode, either "auto" or "manual"
 #' @param image_list the list of query/ref images
 #' @param aligned_image_list the list of aligned query/ref images
+#' @param raster_list the list of rasterization parameters, NULL for objects with images
 #'
 #' @noRd
 getRegisteredObjectNonShiny <- function(
@@ -1253,7 +1237,8 @@ getRegisteredObjectNonShiny <- function(
   input,
   reg_mode = "manual",
   image_list = NULL,
-  aligned_image_list = NULL
+  aligned_image_list = NULL,
+  raster_list = NULL
 ) {
   # initiate registered VoltRon objects
   ref_ind <- centre
@@ -1290,7 +1275,10 @@ getRegisteredObjectNonShiny <- function(
         input = input,
         reg_mode = reg_mode,
         ref_extension = ref_extension,
-        query_extension = query_extension
+        query_extension = query_extension,
+        query_image = image_list[[i]],
+        query_raster = raster_list[[i]],
+        ref_raster = raster_list[[ref_ind]]
       )
     }
     registered_sr[[i]] <- obj_list[[i]]
@@ -1309,6 +1297,9 @@ getRegisteredObjectNonShiny <- function(
 #' @param reg_mode the registration mode, either "auto" or "manual"
 #' @param ref_extension the shiny extension of reference image
 #' @param query_extension the shiny extension of query image
+#' @param query_image the (representative) query image used for registration
+#' @param query_raster the rasterization parameters of the query, NULL if the query has images
+#' @param ref_raster the rasterization parameters of the reference, NULL if the reference has images
 #'
 #' @importFrom magick image_info
 #'
@@ -1321,7 +1312,10 @@ applyPerspectiveTransform <- function(
   input,
   reg_mode,
   ref_extension,
-  query_extension
+  query_extension,
+  query_image = NULL,
+  query_raster = NULL,
+  ref_raster = NULL
 ) {
   # check assay
   if (is.null(assay)) {
@@ -1332,58 +1326,68 @@ applyPerspectiveTransform <- function(
   coords <- vrCoordinates(object, assay = assay)
   segments <- vrSegments(object, assay = assay)
 
+  # spatial points without images were registered with rasterized images,
+  # move coordinates and segments to the pixel space of the rasterized image
+  if (!is.null(query_raster)) {
+    coords <- coordsToRaster(coords, query_raster)
+    if (length(segments) > 0) {
+      segments <- lapply(segments, coordsToRaster, params = query_raster)
+    }
+  }
+
+  # images can only be warped if both the query and the reference have images,
+  # otherwise warped images would not match the registered coordinates
+  channel_names <- vrImageChannelNames(object[[assay]], return.report = FALSE)
+  if (
+    length(channel_names) > 0 &&
+      (!is.null(query_raster) || !is.null(ref_raster))
+  ) {
+    message(
+      "Images of assay '", assay, "' are not registered since either the ",
+      "query or the reference has no images"
+    )
+    channel_names <- NULL
+  }
+
   if (reg_mode == "manual") {
     # get the multiplication of all homography matrices
     # cur_mapping <- Reduce("%*%", mapping)
     mapping <- manageMapping(mapping)
 
-    # correct for non image coords
-    if(is.null(vrImageChannelNames(object[[assay]], return.report = FALSE))){
-      coords_extent <- c(min(coords[,"y"]), max(coords[,"y"]))
-      coords[,"y"] <- coords_extent[2] + coords_extent[1] - coords[,"y"]
+    # manual mappings are estimated on landmarks in the image space (origin
+    # at the top left), hence move coordinates of rasterized images there
+    # before mapping and back after
+    flip_y <- !is.null(query_raster) || !is.null(ref_raster)
+    if (flip_y) {
+      query_height <- getImageInfo(query_image)$height
+      ref_height <- getImageInfo(reference_image)$height
     }
-    
+
     # get registered coordinates
     coords_reg <- as.matrix(as(coords, "dgCMatrix"))
-    coords_reg[, c("x", "y")] <- applyMapping(coords[, c("x", "y")], mapping)
+    if (flip_y) {
+      coords_reg[, "y"] <- query_height - coords_reg[, "y"]
+    }
+    coords_reg[, c("x", "y")] <- applyMapping(coords_reg[, c("x", "y")], mapping)
+    if (flip_y) {
+      coords_reg[, "y"] <- ref_height - coords_reg[, "y"]
+    }
     rownames(coords_reg) <- rownames(coords)
     colnames(coords_reg) <- colnames(coords)
-    
-    # correct back
-    if(is.null(vrImageChannelNames(object[[assay]], return.report = FALSE))){
-      if(inherits(reference_image, "magick-image")){
-        extend <- getImageInfo(reference_image)
-        coords_reg[,"y"] <- extend$height -  coords_reg[,"y"] 
-      } else {
-        coords_reg_extent <- c(min(coords_reg[,"y"]), max(coords_reg[,"y"]))
-        coords_reg[,"y"] <- coords_reg_extent[2] + coords_reg_extent[1] - coords_reg[,"y"] 
-      }
-    }
 
     # get registered segments
     if (length(segments) > 0) {
       segments_reg <- do.call(rbind, segments)
-      
-      # correct for non image coords
-      if(is.null(vrImageChannelNames(object[[assay]], return.report = FALSE))){
-        coords[,"y"] <- coords_extent[2] + coords_extent[1] - coords[,"y"]
+      if (flip_y) {
+        segments_reg[, "y"] <- query_height - segments_reg[, "y"]
       }
-      
       segments_reg[, colnames(segments_reg) %in% c("x", "y")] <- applyMapping(
         as.matrix(segments_reg[, colnames(segments_reg) %in% c("x", "y")]),
         mapping
       )
-      
-      # correct back
-      if(is.null(vrImageChannelNames(object[[assay]], return.report = FALSE))){
-        if(inherits(reference_image, "magick-image")){
-          extend <- getImageInfo(reference_image)
-          segments_reg[,"y"] <- extend$height -  segments_reg[,"y"] 
-        } else {
-          segments_reg[,"y"] <- coords_reg_extent[2] + coords_reg_extent[1] - segments_reg[,"y"] 
-        }
+      if (flip_y) {
+        segments_reg[, "y"] <- ref_height - segments_reg[, "y"]
       }
-      
       segments_reg <- split(segments_reg, segments_reg[, 1])
       names(segments_reg) <- names(segments)
     } else {
@@ -1392,7 +1396,7 @@ applyPerspectiveTransform <- function(
 
     # get registered image (including all channels)
     image_reg_list <- sapply(
-      vrImageChannelNames(object[[assay]], return.report = FALSE),
+      channel_names,
       function(x) NULL,
       USE.NAMES = TRUE
     )
@@ -1416,11 +1420,13 @@ applyPerspectiveTransform <- function(
     # get the multiplication of all homography matrices
     mapping <- manageMapping(mapping)
 
-    # images
+    # images, use the rasterized image if the query has no images
     ref_image <- transformImage(reference_image, ref_extension, input)
-    query_image <- vrImages(object[[assay]], as.raster = TRUE)
-    if (!inherits(query_image, "ImageArray")) {
-      query_image <- magick::image_read(query_image)
+    if (is.null(query_raster)) {
+      query_image <- vrImages(object[[assay]], as.raster = TRUE)
+      if (!inherits(query_image, "ImageArray")) {
+        query_image <- magick::image_read(query_image)
+      }
     }
     query_image <- transformImage(query_image, query_extension, input)
 
@@ -1489,12 +1495,12 @@ applyPerspectiveTransform <- function(
 
     # get registered image (including all channels)
     image_reg_list <- sapply(
-      vrImageChannelNames(object[[assay]], return.report = FALSE),
+      channel_names,
       function(x) NULL,
       USE.NAMES = TRUE
     )
     for (channel_ind in names(image_reg_list)) {
-      
+
       # rotate, flip and flop before warping in C++
       ref_image <- transformImage(reference_image, ref_extension, input)
       query_image <- vrImages(
@@ -1510,6 +1516,15 @@ applyPerspectiveTransform <- function(
       query_image <- transformImageReverse(query_image, ref_extension, input)
 
       image_reg_list[[channel_ind]] <- query_image
+    }
+  }
+
+  # if the reference has no images, move registered coordinates and segments
+  # from the pixel space of its rasterized image back to its coordinate space
+  if (!is.null(ref_raster)) {
+    coords_reg <- rasterToCoords(coords_reg, ref_raster)
+    if (length(segments_reg) > 0) {
+      segments_reg <- lapply(segments_reg, rasterToCoords, params = ref_raster)
     }
   }
 
@@ -2284,7 +2299,6 @@ getImageOutput <- function(
 
         # transform image and keypoints
         img <- image_list[[i]][[input[[paste0("channel_", type, "_image", i)]]]]
-        print(img)
         img_trans <- transformImageKeypoints(
           img,
           keypoints,
@@ -2377,7 +2391,7 @@ getImageOutput <- function(
 #' @importFrom magick image_ggplot
 #'
 #' @noRd
-plotImage <- function(image, max.pixel.size = NULL, extent = NULL) {
+plotImage <- function(image, max.pixel.size = NULL) {
   if (inherits(image, "magick-image")) {
     imageinfo <- getImageInfo(image)
     if (!is.null(max.pixel.size)) {
@@ -2389,32 +2403,6 @@ plotImage <- function(image, max.pixel.size = NULL, extent = NULL) {
       }
     }
     imgggplot <- magick::image_ggplot(image)
-  } else if (inherits(image, "vrSpatial")) {
-    coords <- vrCoordinates(image)
-    if(is.null(extent)) {
-      extent <- getImageInfo(image)
-      extent <- list(x = c(min(coords[,"x"]),
-                           min(coords[,"x"]) + extent$width),
-                     y = c(min(coords[,"y"]),
-                           min(coords[,"y"]) + extent$height)
-                     )
-    } else {
-      extent <- list(x = c(0, extent$width),
-                     y = c(0, extent$height))
-
-    }
-    imgggplot <- ggplot2::ggplot(
-      data = coords,
-      ggplot2::aes_string("x", "y")
-    ) +      
-      ggplot2::geom_blank() +
-      ggplot2::theme_void() +
-      ggplot2::coord_fixed(
-      expand = FALSE,
-      xlim = extent$x,
-      ylim = extent$y
-    ) + 
-      ggplot2::geom_point()
   } else if (inherits(image, "ImageArray")) {
     img_raster <- as.raster(image, max.pixel.size = max.pixel.size)
     info <- list(width = dim(img_raster)[2], height = dim(img_raster)[1])
@@ -2469,12 +2457,6 @@ getImageInfo <- function(image) {
     imginfo <- magick::image_info(image)
   } else if (inherits(image, "ImageArray")) {
     imginfo <- ImageArray::getImageInfo(image)
-  } else if (inherits(image, "vrSpatial")){
-    coords <- vrCoordinates(image)
-    imginfo <- apply(coords[,c("x", "y")], 2, range) 
-    imginfo <- imginfo[2,] - imginfo[1,]
-    imginfo <- list(width = imginfo[["x"]], height = imginfo[["y"]])
-    imginfo <- as.data.frame(imginfo, row.names = NULL)
   }
   as.data.frame(imginfo)
 }
@@ -2588,23 +2570,16 @@ cropImage <- function(image, geometry) {
 #' @importFrom magick image_resize image_info image_read geometry_size_percent
 #'
 #' @noRd
-resize_Image <- function(image, geometry, extent = NULL) {
-  
+resize_Image <- function(image, geometry) {
+
   # get image info
   image_info_large <- getImageInfo(image)
 
   # resize magick object
   if (inherits(image, "magick-image")) {
     image <- magick::image_resize(image, geometry = geometry)
-    
-  # resize coordinates
-  # Note: here, coordinates should track extent if given
-  } else if (inherits(image, "vrSpatial")) {
-    image <- ggplot_to_magick(plotImage(image, extent = extent), 
-                              extent = extent)
-    image <- magick::image_resize(image, geometry = geometry)
-    
-  # resize ImageArray object  
+
+  # resize ImageArray object
   } else if (inherits(image, "ImageArray")) {
     # get scale factor
     if (grepl("%$", geometry)) {
@@ -2634,34 +2609,6 @@ resize_Image <- function(image, geometry, extent = NULL) {
   image
 }
 
-#' @importFrom magick image_read
-#' @noRd
-ggplot_to_magick <- function(plot, extent = NULL, width = 8, height = 6, dpi = 300, ...) {
-  
-  # file 
-  stopifnot(inherits(plot, "ggplot"))
-  tf <- tempfile(fileext = ".png")
-  on.exit(unlink(tf), add = TRUE)
-  
-  # if extent is given, adjust file extent
-  if(!is.null(extent))
-    height <- (width/extent$width) * extent$height
-  
-  # save image
-  ggplot2::ggsave(
-    filename = tf,
-    plot = plot,
-    width = width,
-    height = height,
-    dpi = dpi,
-    bg = "white",
-    ...
-  )
-  
-  # read as magick
-  magick::image_read(tf)
-}
-
 #' @noRd
 convertToSitkImage <- function(img){
   img_data <- magick::image_data(img, channels = "gray")
@@ -2675,6 +2622,137 @@ convertToSitkImage <- function(img){
 ####
 # Managing Points ####
 ####
+
+#' getRegistrationImages
+#'
+#' Get the images (all channels) of the main assay of a spatial dataset for
+#' registration. If the assay has no images, its spatial points are rasterized
+#' into an image instead.
+#'
+#' @param spat a VoltRon object
+#'
+#' @return a list of the images and the rasterization parameters (see
+#' \code{rasterizeSpatialPoints}), the latter is NULL if the assay has images
+#'
+#' @importFrom magick image_read
+#'
+#' @noRd
+getRegistrationImages <- function(spat) {
+  assayname <- vrAssayNames(spat)
+  channel_names <- vrImageChannelNames(
+    spat[[assayname]],
+    return.report = FALSE
+  )
+
+  # get images of all channels
+  images <- lapply(channel_names, function(chan) {
+    img <- vrImages(spat[[assayname]], channel = chan, as.raster = TRUE)
+    if (!is.null(img) && !inherits(img, "ImageArray")) {
+      img <- magick::image_read(img)
+    }
+    img
+  })
+  names(images) <- channel_names
+  images <- images[!vapply(images, is.null, logical(1))]
+  if (length(images) > 0) {
+    return(list(images = images, raster = NULL))
+  }
+
+  # rasterize spatial points if there are no images
+  raster <- rasterizeSpatialPoints(vrCoordinates(spat[[assayname]]))
+  list(images = list(rasterized_points = raster$image), raster = raster$params)
+}
+
+#' rasterizeSpatialPoints
+#'
+#' Rasterize spatial points into a grayscale image, so that spatial datasets
+#' without images can be registered like images. As with other VoltRon images,
+#' the y axis of the pixel space points upwards, i.e. the top row of the image
+#' holds the largest y coordinates.
+#'
+#' @param coords the coordinates of the spatial points
+#' @param max.pixel.size the number of pixels along the longest side of the image
+#' @param blur the width of the gaussian kernel (in pixels), see \code{rasterizePoints}
+#' @param expand the expansion of the image around the spatial points, see \code{rasterizePoints}
+#'
+#' @return a list of the magick image and the rasterization parameters, the
+#' origin and the size of pixels, that map coordinates to the pixel space of
+#' the image, see \code{coordsToRaster}
+#'
+#' @importFrom magick image_read
+#' @importFrom grDevices as.raster
+#'
+#' @noRd
+rasterizeSpatialPoints <- function(
+  coords,
+  max.pixel.size = 1000,
+  blur = 1,
+  expand = 1.1
+) {
+  # pixel size, so that the longest side of the image has max.pixel.size pixels
+  extent <- max(apply(
+    coords[, c("x", "y"), drop = FALSE],
+    2,
+    function(v) diff(range(v, na.rm = TRUE))
+  ))
+  if (!is.finite(extent) || extent <= 0) {
+    stop("Spatial points should span a non-zero extent to be rasterized!")
+  }
+  dx <- extent * expand / max.pixel.size
+
+  # rasterize, rows of the raster go from the smallest to the largest y
+  img <- rasterizePoints(
+    coords[, "x"],
+    coords[, "y"],
+    dx = dx,
+    blur = blur,
+    expand = expand
+  )
+  grid <- attr(img, "grid")
+
+  # flip rows such that the top row holds the largest y coordinates
+  img <- img[nrow(img):1, , drop = FALSE]
+  img <- magick::image_read(grDevices::as.raster(img / max(img)))
+
+  # return image and rasterization parameters, the origin is the bottom
+  # left corner of the bottom left pixel
+  list(
+    image = img,
+    params = list(
+      origin = c(x = grid$x[1] - dx / 2, y = grid$y[1] - dx / 2),
+      dx = dx
+    )
+  )
+}
+
+#' coordsToRaster
+#'
+#' Map coordinates of spatial points to the pixel space of their rasterized image
+#'
+#' @param coords a matrix or data frame with x and y columns
+#' @param params rasterization parameters, see \code{rasterizeSpatialPoints}
+#'
+#' @noRd
+coordsToRaster <- function(coords, params) {
+  coords[, "x"] <- (coords[, "x"] - params$origin[["x"]]) / params$dx
+  coords[, "y"] <- (coords[, "y"] - params$origin[["y"]]) / params$dx
+  coords
+}
+
+#' rasterToCoords
+#'
+#' Map pixel space of a rasterized image back to coordinates of spatial points,
+#' the inverse of \code{coordsToRaster}
+#'
+#' @param coords a matrix or data frame with x and y columns
+#' @param params rasterization parameters, see \code{rasterizeSpatialPoints}
+#'
+#' @noRd
+rasterToCoords <- function(coords, params) {
+  coords[, "x"] <- coords[, "x"] * params$dx + params$origin[["x"]]
+  coords[, "y"] <- coords[, "y"] * params$dx + params$origin[["y"]]
+  coords
+}
 
 rasterizePoints <- function(x, y, g = 1, dx = 30, blur = NULL, expand = 1.1, wavelet_magnitude = FALSE,
          use_windowing = TRUE, blur_um = NULL) {
@@ -2721,6 +2799,9 @@ rasterizePoints <- function(x, y, g = 1, dx = 30, blur = NULL, expand = 1.1, wav
   gy <- pixel_axis(y, dx, expand)
   M <- .rasterize(x, y, g, gx, gy, dx, blur, isTRUE(use_windowing), isTRUE(wavelet_magnitude))
   if (wavelet_magnitude) M <- abs(M)
+
+  # pixel centers along columns (x) and rows (y)
+  attr(M, "grid") <- list(x = gx, y = gy, dx = dx)
   M
 }
 
@@ -3197,24 +3278,15 @@ getManualRegisteration <- function(
         output[[paste0("plot_query_reg", i)]] <- renderImage(
           {
             # resize reference image
-            img_resized <- resize_Image(image_list[[centre]], 
+            img_resized <- resize_Image(image_list[[centre]],
                                         geometry = "400x")
-            
-            # if coordinates are being resized, track the extent and 
-            # geometry of the reference image
-            if(!is(image_list[[centre]], "vrSpatial")){
-              extent <- getImageInfo(image_list[[centre]]) 
-            } else {
-              extent <- NULL
-            }
             geometry <- getImageInfo(img_resized)
             geometry <- paste0(geometry$width, "x", geometry$height)
-            
-            # resize query image
-            aligned_img_resized <- resize_Image(aligned_image_list[[i]], 
-                                                geometry = geometry,
-                                                extent = extent)
-            aligned_img_resized <- magick::image_composite(img_resized, 
+
+            # resize query image and overlay with the reference image
+            aligned_img_resized <- resize_Image(aligned_image_list[[i]],
+                                                geometry = geometry)
+            aligned_img_resized <- magick::image_composite(img_resized,
                                                            aligned_img_resized, 
                                                            operator = "dissolve",
                                                            compose_args = "58%",
@@ -3457,125 +3529,82 @@ getRcppManualRegistration <- function(
 ) {
   
   # ref image
-  if(inherits(ref_image, "vrSpatial")){
-    ref_image <- vrCoordinates(ref_image)[,c("x","y")]
-    reference_landmark[, 2] <- max(ref_image[,2]) + min(ref_image[,2]) - reference_landmark[, 2]
-    ref_image[,2] <- max(ref_image[,2]) + min(ref_image[,2]) - ref_image[, 2]
+  if (inherits(ref_image, "ImageArray")) {
+    ref_image <- DelayedArray::realize(ref_image)
+    ref_image <- array(as.raw(ref_image), dim = dim(ref_image))
   } else {
-    if (inherits(ref_image, "ImageArray")) {
-      ref_image <- DelayedArray::realize(ref_image)
-      ref_image <- array(as.raw(ref_image), dim = dim(ref_image))
-    } else {
-      ref_image <- magick::image_data(ref_image, channels = "rgb")
-    }
-    reference_landmark[, 2] <- dim(ref_image)[3] - reference_landmark[, 2]
+    ref_image <- magick::image_data(ref_image, channels = "rgb")
   }
+  reference_landmark[, 2] <- dim(ref_image)[3] - reference_landmark[, 2]
 
   # query image
-  if(inherits(query_image, "vrSpatial")){
-    query_image <- vrCoordinates(query_image)[,c("x","y")]
-    query_landmark[, 2] <- max(query_image[,2]) + min(query_image[,2]) - query_landmark[, 2]
-    query_image[,2] <- max(query_image[,2]) + min(query_image[,2]) - query_image[, 2]
+  if (inherits(query_image, "ImageArray")) {
+    query_image <- DelayedArray::realize(query_image)
+    query_image <- array(as.raw(query_image), dim = dim(query_image))
   } else {
-    if (inherits(query_image, "ImageArray")) {
-      query_image <- DelayedArray::realize(query_image)
-      query_image <- array(as.raw(query_image), dim = dim(query_image))
-    } else {
-      query_image <- magick::image_data(query_image, channels = "rgb")
-    }
-    query_landmark[, 2] <- dim(query_image)[3] - query_landmark[, 2]
+    query_image <- magick::image_data(query_image, channels = "rgb")
   }
-  
-  reg <- 
-    if(ncol(query_image) == 2){
-      manual_registeration_matrix(
-        query_image,
-        reference_landmark = reference_landmark,
-        query_landmark = query_landmark,
-        method = method,
-        nonrigid = nonrigid,
-        nthreads = nthreads
-      )
-    } else {
-      manual_registeration_rawvector(
-        ref_image,
-        query_image,
-        reference_landmark = reference_landmark,
-        query_landmark = query_landmark,
-        invert_query = invert_query,
-        invert_ref = invert_ref,
-        width1 = dim(ref_image)[2],
-        height1 = dim(ref_image)[3],
-        width2 = dim(query_image)[2],
-        height2 = dim(query_image)[3],
-        method = method,
-        nonrigid = nonrigid, 
-        compute_accuracy = compute_accuracy,
-        nthreads = nthreads
-      )
-    }
+  query_landmark[, 2] <- dim(query_image)[3] - query_landmark[, 2]
+
+  reg <- manual_registeration_rawvector(
+    ref_image,
+    query_image,
+    reference_landmark = reference_landmark,
+    query_landmark = query_landmark,
+    invert_query = invert_query,
+    invert_ref = invert_ref,
+    width1 = dim(ref_image)[2],
+    height1 = dim(ref_image)[3],
+    width2 = dim(query_image)[2],
+    height2 = dim(query_image)[3],
+    method = method,
+    nonrigid = nonrigid,
+    compute_accuracy = compute_accuracy,
+    nthreads = nthreads
+  )
 
   # check for null keypoints
   if (suppressWarnings(all(lapply(reg[[1]][[2]], is.null)))) {
     reg[[1]] <- list(reg[[1]][[1]], NULL)
   }
-  
-  # check for null images
-  aligned_image <- if(ncol(reg[[2]]) == 2){
-    rownames(reg[[2]]) <- rownames(query_image)
-    colnames(reg[[2]]) <- colnames(query_image)
-    if(ncol(ref_image) == 2){
-      reg[[2]][,2] <- max(reg[[2]][,2]) + min(reg[[2]][,2]) - reg[[2]][, 2]
-    } else {
-      reg[[2]][,2] <- dim(ref_image)[3] - reg[[2]][,2]
+
+  # aligned image
+  aligned_image <- magick::image_read(reg[[2]])
+
+  # check SSIM map
+  coarse_ssim_map <- if (!is.null(reg[[3]])) .check_ssim_map(reg[[3]]) else NA
+  fine_ssim_map <- if (!is.null(reg[[4]])) .check_ssim_map(reg[[4]]) else NA
+
+  # check alignment statistics
+  alignment_stats <- list()
+  metrics <- .ALIGNMENT_ACCURACY_METRICS
+  alignment_stats[["coarse"]] <- {
+    if (!is.null(reg[[5]])){
+      if(!all(names(reg[[5]]) %in% metrics)){
+        stop("There are missing accuracy metrics!")
+      } else {
+        metrics_set <- setNames(rep(NA, length(metrics)), metrics)
+        metrics_set[metrics] <- reg[[5]][metrics]
+        metrics_set
+      }
+    } else{
+      NA
     }
-    vrSpatial(coords = reg[[2]], main_channel = "points")
-  } else {
-    magick::image_read(reg[[2]])
+  }
+  alignment_stats[["fine"]] <- {
+    if (!is.null(reg[[6]])){
+      if(!all(names(reg[[6]]) %in% metrics)){
+        stop("There are missing accuracy metrics!")
+      } else {
+        metrics_set <- setNames(rep(NA, length(metrics)), metrics)
+        metrics_set[metrics] <- reg[[6]][metrics]
+        metrics_set
+      }
+    } else{
+      NA
+    }
   }
 
-  # check for null data
-  if(length(reg) > 2){
-    
-    # check SSIM map
-    coarse_ssim_map <- if (!is.null(reg[[3]])) .check_ssim_map(reg[[3]]) else NA
-    fine_ssim_map <- if (!is.null(reg[[4]])) .check_ssim_map(reg[[4]]) else NA
-    
-    # check alignment statistics
-    alignment_stats <- list()
-    metrics <- .ALIGNMENT_ACCURACY_METRICS
-    alignment_stats[["coarse"]] <- {
-      if (!is.null(reg[[5]])){
-        if(!all(names(reg[[5]]) %in% metrics)){
-          stop("There are missing accuracy metrics!")
-        } else {
-          metrics_set <- setNames(rep(NA, length(metrics)), metrics)
-          metrics_set[metrics] <- reg[[5]][metrics]
-          metrics_set
-        }
-      } else{
-        NA
-      }
-    }
-    alignment_stats[["fine"]] <- {
-      if (!is.null(reg[[6]])){
-        if(!all(names(reg[[6]]) %in% metrics)){
-          stop("There are missing accuracy metrics!")
-        } else {
-          metrics_set <- setNames(rep(NA, length(metrics)), metrics)
-          metrics_set[metrics] <- reg[[6]][metrics]
-          metrics_set
-        }
-      } else{
-        NA
-      }
-    }
-  } else {
-    coarse_ssim_map <- NULL
-    fine_ssim_map <- NULL
-    alignment_stats <- NULL
-  }
-  
   return(list(
     transmat = reg[[1]],
     aligned_image = aligned_image,
@@ -3627,11 +3656,7 @@ getAutomatedRegisteration <- function(
   observeEvent(input$register, {
     # Automated registration
     if (input$automatictag) {
-      
-      # check images 
-      if(any(sapply(image_list,\(.) "points" %in% names(.))))
-        stop("Automated registration can only be performed when all assays images!")
-      
+
       # waiter start
       withProgress(
         message = paste0('Automated Registration (', input$Method, ')'),
@@ -4384,6 +4409,7 @@ getSimpleITKAutomatedRegistration <- function(
 #' @param image_list the list of query/ref images (with main channel)
 #' @param image_list_full the list of query/ref images (with all channels)
 #' @param channel_names the list of channel names for each image
+#' @param raster_list the list of rasterization parameters, NULL for objects with images
 #'
 #' @noRd
 getNonInteractiveRegistration <- function(
@@ -4393,7 +4419,8 @@ getNonInteractiveRegistration <- function(
   mapping_parameters = NULL,
   image_list = NULL,
   image_list_full = NULL,
-  channel_names = NULL
+  channel_names = NULL,
+  raster_list = NULL
 ) {
   # check mapping parameters
   if (length(mapping_parameters) < 1) {
@@ -4457,7 +4484,8 @@ getNonInteractiveRegistration <- function(
         centre,
         input = mapping_parameters,
         reg_mode = ifelse(mapping_parameters$automatictag, "auto", "manual"),
-        image_list = image_list
+        image_list = image_list,
+        raster_list = raster_list
       )
     )
   )
