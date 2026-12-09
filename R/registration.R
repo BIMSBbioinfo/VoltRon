@@ -1335,16 +1335,13 @@ applyPerspectiveTransform <- function(
     }
   }
 
-  # images can only be warped if both the query and the reference have images,
-  # otherwise warped images would not match the registered coordinates
+  # images are warped to the pixel space of the reference image, which has to
+  # be the coordinate space of the reference to match the registered coordinates
   channel_names <- vrImageChannelNames(object[[assay]], return.report = FALSE)
-  if (
-    length(channel_names) > 0 &&
-      (!is.null(query_raster) || !is.null(ref_raster))
-  ) {
+  if (length(channel_names) > 0 && !rasterMatchesCoords(ref_raster)) {
     message(
-      "Images of assay '", assay, "' are not registered since either the ",
-      "query or the reference has no images"
+      "Images of assay '", assay, "' are not registered since the rasterized ",
+      "image of the reference is shifted or downscaled"
     )
     channel_names <- NULL
   }
@@ -2666,63 +2663,147 @@ getRegistrationImages <- function(spat) {
 #' rasterizeSpatialPoints
 #'
 #' Rasterize spatial points into a grayscale image, so that spatial datasets
-#' without images can be registered like images. As with other VoltRon images,
-#' the y axis of the pixel space points upwards, i.e. the top row of the image
-#' holds the largest y coordinates.
+#' without images can be registered like images. The pixel space of the image
+#' is the coordinate space of the points: the image starts at the origin, a
+#' pixel is one unit of the coordinates wide and, as with other VoltRon images,
+#' the top row of the image holds the largest y coordinates. Hence, landmarks
+#' selected on the image are in the coordinates of the points. Only if the
+#' points have negative coordinates, or the image would have more than
+#' \code{max.pixel.size} pixels along a side, the image is shifted or
+#' downscaled, and coordinates are mapped to its pixel space with
+#' \code{coordsToRaster}.
+#'
+#' The rasterization adapts to the spacing of the points, so that both cells
+#' and spots (e.g. on a regular grid) give a tissue-like image: each point is
+#' drawn as a gaussian kernel as wide as the spacing between points, and the
+#' brightness is relative to the density around a typical point, which is
+#' displayed with \code{point.intensity}. Regions denser than typical (e.g. of
+#' cells) are brighter, up to twice the typical density, and a regular grid of
+#' spots is displayed evenly with \code{point.intensity}.
 #'
 #' @param coords the coordinates of the spatial points
-#' @param max.pixel.size the number of pixels along the longest side of the image
-#' @param blur the width of the gaussian kernel (in pixels), see \code{rasterizePoints}
-#' @param expand the expansion of the image around the spatial points, see \code{rasterizePoints}
+#' @param max.pixel.size the maximum number of pixels along a side of the image
+#' @param sigma the width (standard deviation) of the gaussian kernel of a
+#' point in the units of the coordinates, by default half of the median
+#' distance between neighbouring points
+#' @param expand the expansion of the image beyond the extent of the points
+#' @param point.intensity the intensity (between 0 and 1) of the image at a
+#' typical point, i.e. at the median intensity of the image at the points
 #'
 #' @return a list of the magick image and the rasterization parameters, the
 #' origin and the size of pixels, that map coordinates to the pixel space of
 #' the image, see \code{coordsToRaster}
 #'
 #' @importFrom magick image_read
-#' @importFrom grDevices as.raster
 #'
 #' @noRd
 rasterizeSpatialPoints <- function(
   coords,
-  max.pixel.size = 1000,
-  blur = 1,
-  expand = 1.1
+  max.pixel.size = 10000,
+  sigma = NULL,
+  expand = 1.1,
+  point.intensity = 0.5
 ) {
-  # pixel size, so that the longest side of the image has max.pixel.size pixels
-  extent <- max(apply(
-    coords[, c("x", "y"), drop = FALSE],
-    2,
-    function(v) diff(range(v, na.rm = TRUE))
-  ))
-  if (!is.finite(extent) || extent <= 0) {
-    stop("Spatial points should span a non-zero extent to be rasterized!")
+  xy <- as.matrix(coords[, c("x", "y"), drop = FALSE])
+  xy <- xy[is.finite(xy[, "x"]) & is.finite(xy[, "y"]), , drop = FALSE]
+  if (nrow(xy) < 1) {
+    stop("There are no spatial points with finite coordinates to rasterize!")
   }
-  dx <- extent * expand / max.pixel.size
+  lo <- apply(xy, 2, min)
+  hi <- apply(xy, 2, max)
+  margin <- (expand - 1) / 2 * (hi - lo)
 
-  # rasterize, rows of the raster go from the smallest to the largest y
-  img <- rasterizePoints(
-    coords[, "x"],
-    coords[, "y"],
-    dx = dx,
-    blur = blur,
-    expand = expand
+  # the image starts at the origin, unless there are negative coordinates
+  origin <- ifelse(lo < 0, floor(lo - margin), 0)
+  extent <- hi + margin - origin
+  if (any(origin != 0)) {
+    message(
+      "Spatial points have negative coordinates, the rasterized image is ",
+      "shifted and landmarks on it are not in the coordinates of the points"
+    )
+  }
+
+  # a pixel per unit of coordinates, unless the image gets too large
+  dx <- 1
+  if (max(extent) > max.pixel.size) {
+    dx <- max(extent) / max.pixel.size
+    message(
+      "The rasterized image of the spatial points would have more than ",
+      max.pixel.size, " pixels along a side, hence it is downscaled by a ",
+      "factor of ", signif(dx, 3), " and landmarks on it are not in the ",
+      "coordinates of the points"
+    )
+  }
+  size <- pmax(ceiling(extent / dx), 1)
+
+  # evenly spaced (deterministic) subsample of at most n of N elements
+  subsample <- function(N, n) unique(round(seq(1, N, length.out = min(N, n))))
+
+  # at most 10000 points to estimate the kernel width and the brightness
+  query <- xy[subsample(nrow(xy), 10000), , drop = FALSE]
+
+  # kernel width, half of the median distance between neighbouring points, and
+  # at least a pixel
+  if (is.null(sigma)) {
+    nn_dist <- RANN::nn2(xy, query, k = min(2, nrow(xy)))$nn.dists
+    nn_dist <- nn_dist[, ncol(nn_dist)]
+    sigma <- stats::median(nn_dist[nn_dist > 0]) / 2
+    if (!is.finite(sigma)) sigma <- dx
+  }
+  sigma <- max(sigma, dx)
+
+  # rasterize with pixel centers on the grid, rows of the raster go from the
+  # smallest to the largest y, the kernel of .rasterize has a standard
+  # deviation of 2 * blur pixels
+  img <- .rasterize(
+    xy[, "x"],
+    xy[, "y"],
+    rep(1, nrow(xy)),
+    origin[["x"]] + (seq_len(size[["x"]]) - 0.5) * dx,
+    origin[["y"]] + (seq_len(size[["y"]]) - 0.5) * dx,
+    dx,
+    sigma / (2 * dx),
+    TRUE,
+    FALSE
   )
-  grid <- attr(img, "grid")
 
-  # flip rows such that the top row holds the largest y coordinates
-  img <- img[nrow(img):1, , drop = FALSE]
-  img <- magick::image_read(grDevices::as.raster(img / max(img)))
+  # brightness, the median intensity at the points is displayed with
+  # point.intensity
+  rows <- pmin(floor((query[, "y"] - origin[["y"]]) / dx) + 1, nrow(img))
+  cols <- pmin(floor((query[, "x"] - origin[["x"]]) / dx) + 1, ncol(img))
+  typical <- stats::median(img[cbind(rows, cols)])
+  if (!is.finite(typical) || typical <= 0) typical <- max(img)
+
+  # 8-bit grayscale bitmap (channels, width, height), the top row holds
+  # the largest y coordinates
+  img <- img * (255 * point.intensity / typical)
+  img[img > 255] <- 255
+  img <- matrix(as.raw(round(img)), nrow = nrow(img))
+  img <- t(img)[, nrow(img):1, drop = FALSE]
+  dim(img) <- c(1, dim(img))
+  img <- magick::image_read(img)
 
   # return image and rasterization parameters, the origin is the bottom
   # left corner of the bottom left pixel
   list(
     image = img,
     params = list(
-      origin = c(x = grid$x[1] - dx / 2, y = grid$y[1] - dx / 2),
+      origin = c(x = origin[["x"]], y = origin[["y"]]),
       dx = dx
     )
   )
+}
+
+#' rasterMatchesCoords
+#'
+#' Check if the pixel space of a rasterized image is the coordinate space of
+#' its spatial points, see \code{rasterizeSpatialPoints}
+#'
+#' @param params rasterization parameters, NULL for images that are not rasterized
+#'
+#' @noRd
+rasterMatchesCoords <- function(params) {
+  is.null(params) || (params$dx == 1 && all(params$origin == 0))
 }
 
 #' coordsToRaster
@@ -2799,9 +2880,6 @@ rasterizePoints <- function(x, y, g = 1, dx = 30, blur = NULL, expand = 1.1, wav
   gy <- pixel_axis(y, dx, expand)
   M <- .rasterize(x, y, g, gx, gy, dx, blur, isTRUE(use_windowing), isTRUE(wavelet_magnitude))
   if (wavelet_magnitude) M <- abs(M)
-
-  # pixel centers along columns (x) and rows (y)
-  attr(M, "grid") <- list(x = gx, y = gy, dx = dx)
   M
 }
 
