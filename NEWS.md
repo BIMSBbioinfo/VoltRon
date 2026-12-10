@@ -1,7 +1,14 @@
 # VoltRon 0.3.3
 
+-   Added info about alignment accuracy on the Shiny app (#306)
+-   Multithreading for OpenCV and SimpleITK can be performed using, e.g. 
+    ``options(`VoltRon.nthreads` = 4)`` (#307).
 -   `registerSpatialData` now rasterizes the spatial points (cells, spots) of assays 
     with no images into images before alignment (#309).
+-   The B-spline (SimpleITK) transformation in a registration mapping is now stored as
+    plain Elastix transform parameters instead of `TransformixImageFilter` pointers. 
+    Mapping for observations are defined using `SimpleITK::InvertDisplacementFieldImageFilter` (#311).
+
 
 # VoltRon 0.3.2
 
