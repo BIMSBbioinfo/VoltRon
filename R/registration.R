@@ -2325,116 +2325,50 @@ manageImageZoomOptions <- function(
 # Managing Images ####
 ####
 
-#' manageRasterization
+#' getRegistrationImages
 #'
-#' Shiny observers for the blurs of rasterized images. The spatial points of a
-#' dataset are rasterized again when the blur of its image changes, and the
-#' reference and query panels of the dataset are kept in sync. The size of the
-#' image does not change, hence keypoints (in the coordinates of the spatial
-#' points) and the zoom are kept, whereas registration results are reset.
+#' Get the images (all channels) of the main assay of a spatial dataset for
+#' registration. If the assay has no images, its spatial points are rasterized
+#' into an image instead.
 #'
-#' @param spatdata_list a list of spatial data objects
-#' @param img_data shiny reactive values of images, see \code{registerSpatialData}
-#' @param registration_mapping_list a list of mappings of registered images
-#' @param input shiny input
-#' @param output shiny output
-#' @param session shiny session
+#' @param spat a VoltRon object
+#' @param blur the blur (the width of the kernel of a point) of the rasterized
+#' image in the units of the coordinates, see \code{sigma} of
+#' \code{rasterizeSpatialPoints}
+#'
+#' @return a list of the images and the rasterization parameters (see
+#' \code{rasterizeSpatialPoints}), the latter is NULL if the assay has images
+#'
+#' @importFrom magick image_read
 #'
 #' @noRd
-manageRasterization <- function(
-  spatdata_list,
-  img_data,
-  registration_mapping_list,
-  input,
-  output,
-  session
-) {
-  raster_list <- isolate(img_data$raster)
-  for (i in seq_along(raster_list)) {
-    if (is.null(raster_list[[i]])) {
-      next
+getRegistrationImages <- function(spat, blur = NULL) {
+  assayname <- vrAssayNames(spat)
+  channel_names <- vrImageChannelNames(
+    spat[[assayname]],
+    return.report = FALSE
+  )
+  
+  # get images of all channels
+  images <- lapply(channel_names, function(chan) {
+    img <- vrImages(spat[[assayname]], channel = chan, as.raster = TRUE)
+    if (!is.null(img) && !inherits(img, "ImageArray")) {
+      img <- magick::image_read(img)
     }
-    for (type in c("ref", "query")) {
-      local({
-        i <- i
-        type <- type
-
-        # wait until the blur is typed in
-        blur <- shiny::debounce(
-          reactive(input[[paste0("blur_", type, "_image", i)]]),
-          1000
-        )
-
-        observeEvent(blur(), {
-          new_blur <- blur()
-          raster <- img_data$raster[[i]]
-          if (!isTRUE(is.numeric(new_blur) && length(new_blur) == 1 &&
-                      is.finite(new_blur))) {
-            return(NULL)
-          }
-          if (new_blur <= 0) {
-            showNotification("The blur should be a positive number!", type = "error")
-            new_blur <- raster$sigma
-          }
-
-          # the blur is at least a pixel
-          if (new_blur < raster$dx) {
-            showNotification(
-              paste0("The blur can't be smaller than a pixel (", raster$dx, ")!"),
-              type = "warning"
-            )
-            new_blur <- raster$dx
-          }
-
-          # rasterize the spatial points with the new blur
-          if (abs(new_blur - raster$sigma) > 1e-8 * raster$sigma) {
-            data <- withProgress(
-              message = paste0("Rasterizing Image ", i),
-              value = 0.5,
-              {
-                tryCatch(
-                  getRegistrationImages(spatdata_list[[i]], blur = new_blur),
-                  error = function(e) {
-                    showNotification(conditionMessage(e), type = "error")
-                    NULL
-                  }
-                )
-              }
-            )
-            if (!is.null(data)) {
-              # update images and rasterization parameters, the size of the
-              # image (and the zoom) stays the same
-              full <- img_data$full
-              full[[i]] <- data$images
-              img_data$full <- full
-              rep_images <- img_data$rep
-              rep_images[[i]] <- data$images[[1]]
-              img_data$rep <- rep_images
-              rasters <- img_data$raster
-              rasters[[i]] <- data$raster
-              img_data$raster <- rasters
-
-              # registrations with the previous image are not valid anymore
-              for (j in names(reactiveValuesToList(registration_mapping_list))) {
-                registration_mapping_list[[j]] <- NULL
-              }
-              shinyjs::hide(id = "done")
-              shinyjs::hide(id = "alignment-panel")
-            }
-          }
-
-          # show the blur in use in both panels of the dataset
-          for (t in c("ref", "query")) {
-            updateNumericInput(
-              session,
-              paste0("blur_", t, "_image", i),
-              value = img_data$raster[[i]]$sigma
-            )
-          }
-        })
-      })
-    }
+    img
+  })
+  names(images) <- channel_names
+  images <- images[!vapply(images, is.null, logical(1))]
+  if (length(images) > 0) {
+    return(list(images = images, raster = NULL))
   }
+  
+  # rasterize spatial points if there are no images
+  raster <- rasterizeSpatialPoints(
+    vrCoordinates(spat[[assayname]]),
+    sigma = blur
+  )
+  list(images = list(rasterized_points = raster$image), raster = raster$params)
 }
 
 #' getImageOutput
@@ -2813,50 +2747,117 @@ convertToSitkImage <- function(img){
 # Managing Points ####
 ####
 
-#' getRegistrationImages
+
+#' manageRasterization
 #'
-#' Get the images (all channels) of the main assay of a spatial dataset for
-#' registration. If the assay has no images, its spatial points are rasterized
-#' into an image instead.
+#' Shiny observers for the blurs of rasterized images. The spatial points of a
+#' dataset are rasterized again when the blur of its image changes, and the
+#' reference and query panels of the dataset are kept in sync. The size of the
+#' image does not change, hence keypoints (in the coordinates of the spatial
+#' points) and the zoom are kept, whereas registration results are reset.
 #'
-#' @param spat a VoltRon object
-#' @param blur the blur (the width of the kernel of a point) of the rasterized
-#' image in the units of the coordinates, see \code{sigma} of
-#' \code{rasterizeSpatialPoints}
-#'
-#' @return a list of the images and the rasterization parameters (see
-#' \code{rasterizeSpatialPoints}), the latter is NULL if the assay has images
-#'
-#' @importFrom magick image_read
+#' @param spatdata_list a list of spatial data objects
+#' @param img_data shiny reactive values of images, see \code{registerSpatialData}
+#' @param registration_mapping_list a list of mappings of registered images
+#' @param input shiny input
+#' @param output shiny output
+#' @param session shiny session
 #'
 #' @noRd
-getRegistrationImages <- function(spat, blur = NULL) {
-  assayname <- vrAssayNames(spat)
-  channel_names <- vrImageChannelNames(
-    spat[[assayname]],
-    return.report = FALSE
-  )
-
-  # get images of all channels
-  images <- lapply(channel_names, function(chan) {
-    img <- vrImages(spat[[assayname]], channel = chan, as.raster = TRUE)
-    if (!is.null(img) && !inherits(img, "ImageArray")) {
-      img <- magick::image_read(img)
+manageRasterization <- function(
+    spatdata_list,
+    img_data,
+    registration_mapping_list,
+    input,
+    output,
+    session
+) {
+  raster_list <- isolate(img_data$raster)
+  for (i in seq_along(raster_list)) {
+    if (is.null(raster_list[[i]])) {
+      next
     }
-    img
-  })
-  names(images) <- channel_names
-  images <- images[!vapply(images, is.null, logical(1))]
-  if (length(images) > 0) {
-    return(list(images = images, raster = NULL))
+    for (type in c("ref", "query")) {
+      local({
+        i <- i
+        type <- type
+        
+        # wait until the blur is typed in
+        blur <- shiny::debounce(
+          reactive(input[[paste0("blur_", type, "_image", i)]]),
+          1000
+        )
+        
+        observeEvent(blur(), {
+          new_blur <- blur()
+          raster <- img_data$raster[[i]]
+          if (!isTRUE(is.numeric(new_blur) && length(new_blur) == 1 &&
+                      is.finite(new_blur))) {
+            return(NULL)
+          }
+          if (new_blur <= 0) {
+            showNotification("The blur should be a positive number!", type = "error")
+            new_blur <- raster$sigma
+          }
+          
+          # the blur is at least a pixel
+          if (new_blur < raster$dx) {
+            showNotification(
+              paste0("The blur can't be smaller than a pixel (", raster$dx, ")!"),
+              type = "warning"
+            )
+            new_blur <- raster$dx
+          }
+          
+          # rasterize the spatial points with the new blur
+          if (abs(new_blur - raster$sigma) > 1e-8 * raster$sigma) {
+            data <- withProgress(
+              message = paste0("Rasterizing Image ", i),
+              value = 0.5,
+              {
+                tryCatch(
+                  getRegistrationImages(spatdata_list[[i]], blur = new_blur),
+                  error = function(e) {
+                    showNotification(conditionMessage(e), type = "error")
+                    NULL
+                  }
+                )
+              }
+            )
+            if (!is.null(data)) {
+              # update images and rasterization parameters, the size of the
+              # image (and the zoom) stays the same
+              full <- img_data$full
+              full[[i]] <- data$images
+              img_data$full <- full
+              rep_images <- img_data$rep
+              rep_images[[i]] <- data$images[[1]]
+              img_data$rep <- rep_images
+              rasters <- img_data$raster
+              rasters[[i]] <- data$raster
+              img_data$raster <- rasters
+              
+              # registrations with the previous image are not valid anymore
+              for (j in names(reactiveValuesToList(registration_mapping_list))) {
+                registration_mapping_list[[j]] <- NULL
+              }
+              shinyjs::hide(id = "done")
+              shinyjs::hide(id = "alignment-panel")
+            }
+          }
+          
+          # show the blur in use in both panels of the dataset
+          for (t in c("ref", "query")) {
+            updateNumericInput(
+              session,
+              paste0("blur_", t, "_image", i),
+              value = img_data$raster[[i]]$sigma
+            )
+          }
+        })
+      })
+    }
   }
-
-  # rasterize spatial points if there are no images
-  raster <- rasterizeSpatialPoints(
-    vrCoordinates(spat[[assayname]]),
-    sigma = blur
-  )
-  list(images = list(rasterized_points = raster$image), raster = raster$params)
 }
 
 #' rasterizeSpatialPoints
@@ -3114,72 +3115,6 @@ rasterToCoords <- function(coords, params) {
   coords[, "x"] <- coords[, "x"] * params$dx + params$origin[["x"]]
   coords[, "y"] <- coords[, "y"] * params$dx + params$origin[["y"]]
   coords
-}
-
-rasterizePoints <- function(x, y, g = 1, dx = 30, blur = NULL, expand = 1.1, wavelet_magnitude = FALSE,
-         use_windowing = TRUE, blur_um = NULL) {
-  x <- as.numeric(x); y <- as.numeric(y)
-  n <- length(x)
-  if (length(y) != n) stop("x and y must have the same length")
-  if (n < 1L) stop("there are no cells to rasterize")
-  if (!is.numeric(dx) || length(dx) != 1L || !is.finite(dx) || dx <= 0) stop("dx must be a positive number")
-  if (!is.numeric(expand) || length(expand) != 1L || !is.finite(expand) || expand <= 0)
-    stop("expand must be a positive number")
-  
-  # kernel width in pixels
-  if (!is.null(blur_um)) {
-    if (!is.null(blur)) stop("give the kernel width either as blur (in pixels) or as blur_um (in the ",
-                             "units of x and y), not both")
-    blur <- as.numeric(blur_um) / (2 * dx)
-  } else if (is.null(blur)) {
-    blur <- 1
-  }
-  blur <- as.numeric(blur)
-  if (!length(blur) || anyNA(blur) || any(!is.finite(blur)) || any(blur <= 0))
-    stop("blur must be a positive number, or a vector of them")
-  if (wavelet_magnitude && any(blur != sort(blur, decreasing = TRUE)))
-    stop("when using wavelet_magnitude, blur must be sorted from greatest to least")
-  
-  # weights: recycled to the cells, and min-max normalized unless all ones
-  g <- rep_len(as.numeric(g), n)
-  if (!isTRUE(all(g == 1))) {
-    rng <- max(g) - min(g)
-    if (isTRUE(rng == 0)) rng <- 1
-    g <- (g - min(g)) / rng
-  }
-  
-  # cells with a missing coordinate are ignored
-  keep <- !is.na(x) & !is.na(y)
-  if (!all(keep)) {
-    warning("ignoring ", sum(!keep), " cells with a missing coordinate")
-    x <- x[keep]; y <- y[keep]; g <- g[keep]
-  }
-  if (!length(x)) stop("there are no cells with finite coordinates")
-  if (any(!is.finite(x)) || any(!is.finite(y))) stop("the coordinates must be finite")
-  
-  gx <- pixel_axis(x, dx, expand)
-  gy <- pixel_axis(y, dx, expand)
-  M <- .rasterize(x, y, g, gx, gy, dx, blur, isTRUE(use_windowing), isTRUE(wavelet_magnitude))
-  if (wavelet_magnitude) M <- abs(M)
-  M
-}
-
-pixel_axis <- function(v, dx, expand) {
-  lo <- min(v); hi <- max(v)
-  start <- (lo + hi) / 2 - (hi - lo) / 2 * expand
-  stop_ <- (lo + hi) / 2 + (hi - lo) / 2 * expand
-  n <- ceiling((stop_ - start) / dx)
-  if (!is.finite(n) || n < 1)
-    stop("the image grid is empty: the cells must span a nonzero extent in x and y")
-  if (n > 2^28) stop("the image grid would have ", n, " pixels along one axis: increase dx")
-  out <- numeric(n)
-  out[1L] <- start
-  if (n >= 2) {
-    out[2L] <- start + dx
-    delta <- out[2L] - start
-    if (n >= 3) out[3:n] <- start + (2:(n - 1)) * delta
-  }
-  out
 }
 
 ####
