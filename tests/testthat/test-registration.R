@@ -65,8 +65,8 @@ test_that("registeration non-rigid", {
   # get data
   data("xenium_data")
   
-  # simpleitk 
-  # mapping_parameters_nonrigid$nonrigid <- "TPS (OpenCV)"
+  # TPS 
+  mapping_parameters_nonrigid$nonrigid <- "TPS (OpenCV)"
   
   # non-interactive
   registerSpatialData(reference_spatdata = xenium_data, 
