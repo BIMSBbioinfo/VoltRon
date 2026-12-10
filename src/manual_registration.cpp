@@ -178,3 +178,85 @@ void alignImagesAffineTPS(Mat &im1,
                                           "Fine", fine_ssim_map);
   }
 }
+
+// [[Rcpp::export]]
+Rcpp::List manual_registeration_rawvector(Rcpp::RawVector ref_image, 
+                                          Rcpp::RawVector query_image,
+                                          Rcpp::NumericMatrix reference_landmark, 
+                                          Rcpp::NumericMatrix query_landmark,
+                                          const int width1, 
+                                          const int height1,
+                                          const int width2, 
+                                          const int height2,
+                                          const bool invert_query, 
+                                          const bool invert_ref,
+                                          Rcpp::String method, 
+                                          Rcpp::String nonrigid,
+                                          const bool compute_accuracy = true,
+                                          const int nthreads = -1)
+{
+  // threads
+  cv::setNumThreads(nthreads);
+  
+  // Return data
+  Rcpp::List out(6);
+  Rcpp::List out_trans(2);
+  Rcpp::List keypoints(2);
+  Mat imReg, h;
+  Mat1d coarse_ssim_map, fine_ssim_map;
+  std::map<std::string, double> accuracy_coarse, accuracy_fine;
+  
+  // get params
+  const bool run_TPS = (strcmp(method.get_cstring(), "Homography + Non-Rigid") == 0 || 
+                        strcmp(method.get_cstring(), "Affine + Non-Rigid") == 0) && 
+                        strcmp(nonrigid.get_cstring(), "TPS (OpenCV)") == 0;
+  const bool run_Affine = (strcmp(method.get_cstring(), "Affine") == 0 || 
+                           strcmp(method.get_cstring(), "Affine + Non-Rigid") == 0);
+  
+  // Read reference and query images
+  cv::Mat imReference = imageToMat(ref_image, width1, height1);
+  cv::Mat im = imageToMat(query_image, width2, height2);
+  
+  // AffineHomography + Non-rigid (TPS)
+  if(strcmp(method.get_cstring(), "Non-Rigid") != 0){
+    alignImagesAffineTPS(im, imReference, imReg, 
+                         h, keypoints,
+                         query_landmark, reference_landmark, 
+                         invert_query, 
+                         invert_ref,
+                         run_Affine, 
+                         run_TPS, 
+                         compute_accuracy,
+                         coarse_ssim_map, 
+                         fine_ssim_map,
+                         accuracy_coarse, 
+                         accuracy_fine);
+  }
+  
+  // Non-rigid (TPS) only
+  if(strcmp(method.get_cstring(), "Non-Rigid") == 0){
+    alignImagesTPS(im, imReference, imReg, 
+                   keypoints, 
+                   query_landmark, 
+                   reference_landmark,
+                   invert_query, 
+                   invert_ref,
+                   compute_accuracy,
+                   coarse_ssim_map, 
+                   accuracy_coarse);
+  }
+  
+  // transformation matrix, can be either a matrix, set of keypoints or both
+  out_trans[0] = matToNumericMatrix(h.clone());
+  out_trans[1] = keypoints;
+  out[0] = out_trans;
+  
+  // registered image and accuracy if exists
+  out[1] = matToImage(imReg.clone()); 
+  out[2] = matToNumericMatrix(coarse_ssim_map); // Coarse SSIM map
+  out[3] = matToNumericMatrix(fine_ssim_map); // Fine SSIM map
+  out[4] = accuracy_coarse;
+  out[5] = accuracy_fine;
+  
+  return out;
+}
