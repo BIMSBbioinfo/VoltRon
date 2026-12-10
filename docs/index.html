@@ -433,16 +433,13 @@ requested, conduct again non-rigid registration using either thin plate
 spline (TPS) or B-spline (SimpleITK) alignment.
 </li>
 <li style="padding-bottom: 10px">
-<strong> Image-free Spatial Alignment </strong> aligns spatial datasets
-that are missing their images, i.e. when either or both datasets only
-have points (cells, spots etc). VoltRon rasterizes the points of these
-datasets into images and aligns the rasterized versions using a
-semi-automated coarse-to-fine approach: a landmark-guided coarse
-alignment followed by a fine alignment with B-spline (SimpleITK) or thin
-plate spline (TPS, OpenCV) interpolation. The resulting alignment is
-then applied back to the original points. See the
-<a href="registration.html#image-free-alignment">Spatial Data
-Alignment</a> tutorial.
+<strong> Image-free Spatial Alignment </strong> is performed for spatial
+datasets that are missing their images, i.e. when either or both
+datasets only have points (cells, spots etc). VoltRon rasterizes
+observations into images, and follows a semi-automated coarse-to-fine
+alignment approach: a manual landmark-guided coarse alignment followed
+by a fine alignment with B-spline (SimpleITK) or thin plate spline (TPS,
+OpenCV) interpolation.
 </li>
 <li style="padding-bottom: 10px">
 <p style="padding-bottom: 3px">

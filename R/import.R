@@ -2016,6 +2016,574 @@ generateCosMxImage <- function(
 }
 
 ####
+# Vizgen ####
+####
+
+####
+## MERFISH ####
+####
+
+#' importMERFISH
+#'
+#' Importing MERFISH data (Vizgen MERSCOPE output)
+#'
+#' @param dir.path path to the MERSCOPE output folder (e.g. a region folder
+#' that includes \code{cell_by_gene.csv}, \code{cell_metadata.csv} and the cell
+#' boundaries)
+#' @param assay_name the assay name of the SR object
+#' @param sample_name the name of the sample
+#' @param z_index the z-plane of the cell boundaries. MERSCOPE segments cells
+#' at seven planes (0 to 6), cells with no boundary at this plane are
+#' represented by their closest available plane. Ignored if
+#' \code{import_segments = FALSE}. Default: 3
+#' @param spatial the name of the spatial coordinate system, Default: main
+#' @param import_segments if TRUE, the cell boundaries are imported as the
+#' segments of the cells. If FALSE, cells are imported as centroids only, and
+#' the cell boundaries are neither searched for nor do they require the
+#' \pkg{arrow}, \pkg{sf} or \pkg{rhdf5} packages. Default: TRUE
+#' @param import_molecules if TRUE, molecule assay will be created along with
+#' cell assay.
+#' @param import_blanks if TRUE, the "Blank" barcodes (negative control
+#' codewords) are kept in the cell by gene matrix and in the molecule assay.
+#' Default: FALSE
+#' @param verbose verbose
+#' @param ... additional parameters passed to \link{formVoltRon}
+#'
+#' @details
+#' \code{importMERFISH} looks for the following files in \code{dir.path}.
+#' File names may have a suffix (e.g. \code{cell_by_gene_S1R1.csv}) and the
+#' CSV files can be gzipped.
+#' \itemize{
+#'  \item \code{cell_by_gene.csv}: the cell by gene count matrix
+#'  \item \code{cell_metadata.csv}: cell centroids and metadata
+#'  \item cell boundaries as either a single \code{cell_boundaries.parquet}
+#'  file (requires the \pkg{arrow} and \pkg{sf} packages) or a
+#'  \code{cell_boundaries} folder of HDF5 files, one per field of view
+#'  (requires the \pkg{rhdf5} package). The parquet file is used if both exist.
+#'  Only if \code{import_segments = TRUE}
+#'  \item \code{detected_transcripts.csv}: transcript coordinates, only
+#'  if \code{import_molecules = TRUE}
+#' }
+#'
+#' Coordinates are kept in the micron space of MERSCOPE and are flipped along
+#' the y axis as in \link{importXenium}. The micron coordinates in the cell
+#' metadata (\code{center_x}, \code{min_x}, ...) are not imported as cell
+#' metadata since they are represented by the coordinates of the assay.
+#' Molecules are connected to cells by the \code{cell_id} column of
+#' \code{detected_transcripts.csv}, which is only available in more recent
+#' versions of MERSCOPE.
+#'
+#' @importFrom data.table fread
+#' @importFrom ids random_id
+#'
+#' @export
+#'
+importMERFISH <- function(
+  dir.path,
+  assay_name = "MERFISH",
+  sample_name = NULL,
+  z_index = 3,
+  spatial = "main",
+  import_segments = TRUE,
+  import_molecules = FALSE,
+  import_blanks = FALSE,
+  verbose = TRUE,
+  ...
+) {
+  if (!is.numeric(z_index) || length(z_index) != 1) {
+    stop("'z_index' should be a single number!")
+  }
+
+  # find files before reading any of them
+  counts_file <- findMERFISHFile(dir.path, "cell_by_gene")
+  metadata_file <- findMERFISHFile(dir.path, "cell_metadata")
+  if (import_segments) {
+    boundaries <- findMERFISHBoundaries(dir.path)
+  }
+  if (import_molecules) {
+    transcripts_file <- findMERFISHFile(dir.path, "detected_transcripts")
+  }
+
+  # check the packages to read cell boundaries before reading any of the files
+  if (import_segments && boundaries$type == "parquet") {
+    if (!requireNamespace("arrow", quietly = TRUE)) {
+      stop(
+        "Please install arrow package to read the cell boundaries!: ",
+        "install.packages('arrow')"
+      )
+    }
+    if (!requireNamespace("sf", quietly = TRUE)) {
+      stop(
+        "Please install sf package to read the cell boundaries!: ",
+        "install.packages('sf')"
+      )
+    }
+  } else if (import_segments && !requireNamespace("rhdf5", quietly = TRUE)) {
+    stop(
+      "Please install rhdf5 package to read the cell boundaries!: ",
+      "BiocManager::install('rhdf5')"
+    )
+  }
+
+  # cell assay
+  if (verbose) {
+    message("Creating cell level assay ...")
+  }
+
+  # raw counts
+  counts <- data.table::fread(counts_file, colClasses = list(character = 1L))
+  cells <- counts[[1]]
+  data.table::set(counts, j = 1L, value = NULL)
+  genes <- colnames(counts)
+  counts <- t(Matrix::Matrix(as.matrix(counts), sparse = TRUE))
+  rownames(counts) <- make.unique(genes)
+  colnames(counts) <- cells
+  if (!import_blanks) {
+    counts <- counts[!grepl("^blank", genes, ignore.case = TRUE), ]
+  }
+
+  # cell metadata
+  metadata <- as.data.frame(data.table::fread(
+    metadata_file,
+    colClasses = list(character = 1L)
+  ))
+  rownames(metadata) <- metadata[[1]]
+  metadata <- metadata[, -1, drop = FALSE]
+  if (!all(c("center_x", "center_y") %in% colnames(metadata))) {
+    stop("The cell metadata should have 'center_x' and 'center_y' columns!")
+  }
+
+  # cells with both counts and metadata
+  cells <- intersect(colnames(counts), rownames(metadata))
+  if (length(cells) < ncol(counts)) {
+    warning(
+      ncol(counts) - length(cells),
+      " cells in the count matrix have no cell metadata and are removed!"
+    )
+  }
+
+  # segments, VoltRon needs one boundary for each cell
+  segments <- list()
+  if (import_segments) {
+    if (verbose) {
+      message(
+        "Reading cell boundaries from ",
+        ifelse(boundaries$type == "parquet", "a parquet file", "HDF5 files"),
+        " ..."
+      )
+    }
+    if (boundaries$type == "parquet") {
+      segments <- readMERFISHParquetSegments(boundaries$path, cells, z_index)
+    } else {
+      segments <- readMERFISHHDF5Segments(boundaries$path, cells, z_index)
+    }
+    if (length(segments) < length(cells)) {
+      warning(
+        length(cells) - length(segments),
+        " cells have no cell boundaries and are removed!"
+      )
+      cells <- cells[cells %in% names(segments)]
+    }
+  }
+  if (length(cells) == 0) {
+    stop(
+      "There are no cells with counts, metadata",
+      ifelse(import_segments, " and cell boundaries!", "!")
+    )
+  }
+  counts <- counts[, cells, drop = FALSE]
+  metadata <- metadata[cells, , drop = FALSE]
+
+  # coordinates, flip the y axis as in Xenium
+  coords <- as.matrix(metadata[, c("center_x", "center_y")])
+  colnames(coords) <- c("x", "y")
+  range_coords <- range(coords[, 2])
+  coords[, 2] <- range_coords[2] - coords[, 2] + range_coords[1]
+  if (import_segments) {
+    segments <- Map(
+      function(sg, cell) {
+        data.frame(
+          cell_id = cell,
+          x = sg[, 1],
+          y = range_coords[2] - sg[, 2] + range_coords[1]
+        )
+      },
+      segments[cells],
+      cells
+    )
+  }
+
+  # the micron coordinates are represented by the coordinates of the assay
+  metadata <- metadata[,
+    !colnames(metadata) %in%
+      c("center_x", "center_y", "min_x", "min_y", "max_x", "max_y"),
+    drop = FALSE
+  ]
+
+  # create VoltRon object for cells
+  cell_object <- formVoltRon(
+    counts,
+    metadata = metadata,
+    image = NULL,
+    coords,
+    segments = segments,
+    main.assay = assay_name,
+    assay.type = "cell",
+    spatial = spatial,
+    sample_name = sample_name,
+    feature_name = "RNA",
+    ...
+  )
+
+  # molecule assay
+  if (!import_molecules) {
+    return(cell_object)
+  }
+  if (verbose) {
+    message("Creating molecule level assay ...")
+  }
+
+  # transcripts
+  header <- colnames(data.table::fread(transcripts_file, nrows = 0))
+  subcellular_data <- data.table::fread(
+    transcripts_file,
+    colClasses = list(
+      character = intersect(c("cell_id", "transcript_id"), header)
+    )
+  )
+  required <- c("global_x", "global_y", "global_z", "gene")
+  if (!all(required %in% colnames(subcellular_data))) {
+    stop(
+      "The transcripts file should have the columns: ",
+      paste(required, collapse = ", ")
+    )
+  }
+
+  # the first column of the file is the row index
+  if ("V1" %in% colnames(subcellular_data)) {
+    data.table::set(subcellular_data, j = "V1", value = NULL)
+  }
+
+  # blank barcodes
+  if (!import_blanks) {
+    genes <- unique(subcellular_data[["gene"]])
+    blanks <- genes[grepl("^blank", genes, ignore.case = TRUE)]
+    subcellular_data <- subcellular_data[
+      !subcellular_data[["gene"]] %in% blanks,
+    ]
+  }
+
+  # coordinates
+  mol_coords <- cbind(
+    x = subcellular_data[["global_x"]],
+    y = subcellular_data[["global_y"]],
+    z = subcellular_data[["global_z"]]
+  )
+  mol_coords[, "y"] <- range_coords[2] - mol_coords[, "y"] + range_coords[1]
+
+  # molecule ids, unique within the VoltRon object
+  set.seed(nrow(subcellular_data))
+  postfix <- paste0("_", ids::random_id(bytes = 3, use_openssl = FALSE))
+  mol_ids <- subcellular_data[["transcript_id"]] %||%
+    seq_len(nrow(subcellular_data))
+  mol_ids <- paste0(mol_ids, postfix)
+  rownames(mol_coords) <- mol_ids
+
+  # metadata, "x" and "y" are the coordinates within the field of view
+  mol_cells <- subcellular_data[["cell_id"]]
+  data.table::setnames(
+    subcellular_data,
+    c("x", "y"),
+    c("x_fov", "y_fov"),
+    skip_absent = TRUE
+  )
+  for (col in c(
+    "cell_id",
+    "transcript_id",
+    "global_x",
+    "global_y",
+    "global_z"
+  )) {
+    if (col %in% colnames(subcellular_data)) {
+      data.table::set(subcellular_data, j = col, value = NULL)
+    }
+  }
+  data.table::set(subcellular_data, j = "id", value = mol_ids)
+  data.table::set(subcellular_data, j = "assay_id", value = "Assay1")
+  data.table::setcolorder(subcellular_data, "id")
+
+  # create VoltRon assay for molecules
+  mol_assay <- formAssay(
+    coords = mol_coords,
+    type = "molecule",
+    main_spatial = spatial
+  )
+
+  # merge assays in one section
+  if (verbose) {
+    message("Merging assays ...")
+  }
+  sample.metadata <- SampleMetadata(cell_object)
+  object <- addAssay(
+    cell_object,
+    assay = mol_assay,
+    metadata = subcellular_data,
+    assay_name = paste0(assay_name, "_mol"),
+    sample = sample.metadata["Assay1", "Sample"],
+    layer = sample.metadata["Assay1", "Layer"]
+  )
+
+  # connectivity, molecules that are not within a cell have no cell_id, e.g. -1
+  if (is.null(mol_cells)) {
+    if (verbose) {
+      message(
+        "There is no 'cell_id' column in the transcripts file, ",
+        "molecules are not connected to cells."
+      )
+    }
+    return(object)
+  }
+  mol_cells <- paste0(mol_cells, "_Assay1")
+  assigned <- mol_cells %in% vrSpatialPoints(cell_object)
+  if (any(assigned)) {
+    object <- addLayerConnectivity(
+      object,
+      connectivity = data.table::data.table(
+        transcript_id = mol_ids[assigned],
+        cell_id = mol_cells[assigned]
+      ),
+      sample = sample.metadata["Assay1", "Sample"],
+      layer = sample.metadata["Assay1", "Layer"]
+    )
+  }
+
+  # return
+  return(object)
+}
+
+#' findMERFISHFile
+#'
+#' Find a CSV file of a MERSCOPE output folder, e.g. cell_by_gene.csv, which
+#' can have a suffix (cell_by_gene_S1R1.csv) and can be gzipped.
+#'
+#' @param dir.path path to the MERSCOPE output folder
+#' @param name the name of the file without extensions
+#'
+#' @noRd
+findMERFISHFile <- function(dir.path, name) {
+  if (!dir.exists(dir.path)) {
+    stop("There are no folder named '", dir.path, "'!")
+  }
+  files <- list.files(
+    dir.path,
+    pattern = paste0(name, "[_a-zA-Z0-9]*\\.csv(\\.gz)?$"),
+    full.names = TRUE
+  )
+  if (length(files) == 0) {
+    stop("There are no file named '", name, ".csv' in the path")
+  }
+  files[1]
+}
+
+#' findMERFISHBoundaries
+#'
+#' Find the cell boundaries of a MERSCOPE output folder which are either in a
+#' single parquet file or in a folder of HDF5 files.
+#'
+#' @param dir.path path to the MERSCOPE output folder
+#'
+#' @return a list of the type of boundaries (parquet or hdf5) and the file(s)
+#'
+#' @noRd
+findMERFISHBoundaries <- function(dir.path) {
+  parquet_file <- list.files(
+    dir.path,
+    pattern = "cell_boundaries[_a-zA-Z0-9]*\\.parquet$",
+    full.names = TRUE
+  )
+  if (length(parquet_file) > 0) {
+    return(list(type = "parquet", path = parquet_file[1]))
+  }
+  hdf5_files <- list.files(
+    file.path(dir.path, "cell_boundaries"),
+    pattern = "\\.(hdf5|h5)$",
+    full.names = TRUE
+  )
+  if (length(hdf5_files) > 0) {
+    return(list(type = "hdf5", path = hdf5_files))
+  }
+  stop(
+    "There are no file named 'cell_boundaries.parquet' or folder named ",
+    "'cell_boundaries' with HDF5 files in the path, ",
+    "use 'import_segments = FALSE' to import cells without cell boundaries"
+  )
+}
+
+#' readMERFISHParquetSegments
+#'
+#' Read cell boundaries from the parquet file of MERSCOPE, where the boundary
+#' of each cell at each z-plane is a WKB geometry.
+#'
+#' @param file the parquet file
+#' @param cells the cells to read
+#' @param z_index the z-plane of the boundaries
+#'
+#' @return a named list of matrices of vertices (x, y), one for each cell
+#'
+#' @noRd
+readMERFISHParquetSegments <- function(file, cells, z_index) {
+  # entity IDs are large integers, read them as strings
+  boundaries <- arrow::read_parquet(
+    file,
+    col_select = c("EntityID", "ZIndex", "Geometry"),
+    as_data_frame = FALSE
+  )
+  entity_ids <- as.vector(boundaries$EntityID$cast(arrow::string()))
+  z_planes <- as.vector(boundaries$ZIndex)
+
+  # one boundary for each cell, from the z-plane closest to z_index
+  rows <- which(entity_ids %in% cells)
+  rows <- rows[order(
+    entity_ids[rows],
+    abs(z_planes[rows] - z_index),
+    z_planes[rows]
+  )]
+  rows <- rows[!duplicated(entity_ids[rows])]
+
+  # geometries are in WKB
+  geometries <- as.data.frame(boundaries[rows, "Geometry"])[["Geometry"]]
+  geometries <- sf::st_as_sfc(structure(as.list(geometries), class = "WKB"))
+  segments <- lapply(geometries, getMERFISHLargestRing)
+  names(segments) <- entity_ids[rows]
+  segments[!vapply(segments, is.null, logical(1))]
+}
+
+#' readMERFISHHDF5Segments
+#'
+#' Read cell boundaries from the HDF5 files of MERSCOPE, one file for each field
+#' of view with the structure
+#' featuredata/<cell>/zIndex_<z>/p_0/coordinates.
+#'
+#' @param files the HDF5 files
+#' @param cells the cells to read
+#' @param z_index the z-plane of the boundaries
+#'
+#' @return a named list of matrices of vertices (x, y), one for each cell
+#'
+#' @noRd
+readMERFISHHDF5Segments <- function(files, cells, z_index) {
+  segments <- list()
+  for (file in files) {
+    # cells at the borders of fields of view can be in more than one file
+    segments <- c(
+      segments,
+      readMERFISHHDF5File(file, setdiff(cells, names(segments)), z_index)
+    )
+  }
+  segments
+}
+
+#' readMERFISHHDF5File
+#'
+#' Read the cell boundaries of one HDF5 file. Only the dataset of the requested
+#' z-plane is read for each cell since reading all seven planes is much slower.
+#'
+#' @param file the HDF5 file
+#' @param cells the cells to read, if they are in the file
+#' @param z_index the z-plane of the boundaries
+#'
+#' @noRd
+readMERFISHHDF5File <- function(file, cells, z_index) {
+  contents <- rhdf5::h5ls(file, recursive = 2)
+  file_cells <- intersect(
+    contents$name[contents$group == "/featuredata"],
+    cells
+  )
+
+  fid <- rhdf5::H5Fopen(file, flags = "H5F_ACC_RDONLY")
+  on.exit(rhdf5::H5Fclose(fid))
+  segments <- lapply(file_cells, function(cell) {
+    cell_path <- paste0("featuredata/", cell)
+    plane_path <- paste0(cell_path, "/zIndex_", z_index)
+    if (rhdf5::H5Lexists(fid, plane_path)) {
+      parts <- rhdf5::h5read(fid, plane_path)
+    } else {
+      # use the z-plane closest to z_index
+      feature <- rhdf5::h5read(fid, cell_path)
+      planes <- grep("^zIndex_[0-9]+$", names(feature), value = TRUE)
+      if (length(planes) == 0) {
+        return(NULL)
+      }
+      z_planes <- as.integer(sub("^zIndex_", "", planes))
+      parts <- feature[[planes[order(abs(z_planes - z_index), z_planes)[1]]]]
+    }
+    vertices <- drop(
+      parts[["p_0"]][["coordinates"]] %||% parts[[1]][["coordinates"]]
+    )
+
+    # the orientation of the array depends on how the file is read
+    if (!is.matrix(vertices)) {
+      return(NULL)
+    }
+    if (nrow(vertices) == 2 && ncol(vertices) != 2) {
+      vertices <- t(vertices)
+    }
+    cleanMERFISHRing(vertices)
+  })
+  names(segments) <- file_cells
+  segments[!vapply(segments, is.null, logical(1))]
+}
+
+#' getMERFISHLargestRing
+#'
+#' Get the exterior ring of the largest polygon of a (multi)polygon geometry
+#'
+#' @param geometry a POLYGON or MULTIPOLYGON geometry of the sf package
+#'
+#' @noRd
+getMERFISHLargestRing <- function(geometry) {
+  if (length(geometry) == 0) {
+    return(NULL)
+  }
+  if (inherits(geometry, "MULTIPOLYGON")) {
+    rings <- lapply(unclass(geometry), "[[", 1)
+  } else if (inherits(geometry, "POLYGON")) {
+    rings <- list(unclass(geometry)[[1]])
+  } else {
+    return(NULL)
+  }
+
+  # area of rings with the shoelace formula
+  areas <- vapply(
+    rings,
+    function(ring) {
+      x <- ring[, 1]
+      y <- ring[, 2]
+      abs(sum(x * c(y[-1], y[1]) - c(x[-1], x[1]) * y)) / 2
+    },
+    numeric(1)
+  )
+  cleanMERFISHRing(rings[[which.max(areas)]])
+}
+
+#' cleanMERFISHRing
+#'
+#' Keep the x and y coordinates of a ring, without repeating the first vertex
+#' at the end.
+#'
+#' @param ring a matrix of vertices
+#'
+#' @noRd
+cleanMERFISHRing <- function(ring) {
+  ring <- ring[, 1:2, drop = FALSE]
+  if (nrow(ring) > 3 && all(ring[1, ] == ring[nrow(ring), ])) {
+    ring <- ring[-nrow(ring), , drop = FALSE]
+  }
+  colnames(ring) <- c("x", "y")
+  ring
+}
+
+####
 # Spatial Genomics ####
 ####
 
