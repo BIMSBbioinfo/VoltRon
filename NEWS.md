@@ -1,3 +1,8 @@
+# VoltRon 0.3.3
+
+-   `registerSpatialData` now rasterizes the spatial points (cells, spots) of assays 
+    with no images into images before alignment. 
+
 # VoltRon 0.3.2
 
 -   Intersection and Bhattacharyya measures are deprecated where SSIM and
