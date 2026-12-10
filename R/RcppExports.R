@@ -29,16 +29,16 @@ manual_registeration_rawvector <- function(ref_image, query_image, reference_lan
     .Call('_VoltRon_manual_registeration_rawvector', PACKAGE = 'VoltRon', ref_image, query_image, reference_landmark, query_landmark, width1, height1, width2, height2, invert_query, invert_ref, method, nonrigid, compute_accuracy, nthreads)
 }
 
-manual_registeration_matrix <- function(query_data, reference_landmark, query_landmark, method, nonrigid, nthreads = -1L) {
-    .Call('_VoltRon_manual_registeration_matrix', PACKAGE = 'VoltRon', query_data, reference_landmark, query_landmark, method, nonrigid, nthreads)
-}
-
 applyRcppMapping <- function(coords, mapping, nthreads = -1L) {
     .Call('_VoltRon_applyRcppMapping', PACKAGE = 'VoltRon', coords, mapping, nthreads)
 }
 
 generateOverlapMask <- function(dsize, trans_mat, ssize) {
     .Call('_VoltRon_generateOverlapMask', PACKAGE = 'VoltRon', dsize, trans_mat, ssize)
+}
+
+.rasterize <- function(x, y, w, X, Y, dx, blur, windowing, wavelet) {
+    .Call('_VoltRon_rasterize_points', PACKAGE = 'VoltRon', x, y, w, X, Y, dx, blur, windowing, wavelet)
 }
 
 build_snn_rank <- function(neighbors) {

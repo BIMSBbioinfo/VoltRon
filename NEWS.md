@@ -1,8 +1,25 @@
+# VoltRon 0.4.0
+
+-   `registerSpatialData` now rasterizes the spatial points (cells, spots) of assays 
+    with no images into images before alignment (#309).
+-   The B-spline (SimpleITK) transformation in a registration mapping is now stored as
+    plain Elastix transform parameters instead of `TransformixImageFilter` pointers. 
+    Mapping for observations are defined using `SimpleITK::InvertDisplacementFieldImageFilter` (#311).
+-   Added `importMERFISH` function for importing Vizgen MERSCOPE (MERFISH) data. Cell boundaries are 
+    detected automatically as either a single parquet file or a folder of HDF5 files, and 
+    both cell boundaries (`import_segments`) and transcripts (`import_molecules`) are optional (#313)
+    
+# VoltRon 0.3.3
+
+-   Added info about alignment accuracy on the Shiny app (#306)
+-   Multithreading for OpenCV and SimpleITK can be performed using, e.g. 
+    ``options(`VoltRon.nthreads` = 4)`` (#307).
+
 # VoltRon 0.3.2
 
 -   Intersection and Bhattacharyya measures are deprecated where SSIM and
     Matte's MI are used only after registration.
--   add support for czi images
+-   add support for czi images.
 
 # VoltRon 0.3.1
 

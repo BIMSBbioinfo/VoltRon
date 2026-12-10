@@ -58,7 +58,7 @@ knitr::opts_chunk$set(echo = TRUE)
 
 ## Spatially Aware Data Integration and Analysis
 
-**VoltRon** incorporates multiple **data integration utilities to achieve data transfer** across a diverse set of spatial data modalities and types. VoltRon utilizes OpenCV and SimpleITK frameworks to align and synchronize spatial omics datasets using **image registration**. Users can automatically or manually align a list of microscopy images (**H&E**, **DAPI** etc) using a **Shiny App** incorporated within our analysis workflow. Once aligned, feature data and metadata level information can be transferred across aligned tissue sections. 
+**VoltRon** incorporates multiple **data integration utilities to achieve data transfer** across a diverse set of spatial data modalities and types. VoltRon utilizes OpenCV and SimpleITK frameworks to align and synchronize spatial omics datasets using **image registration**. Users can automatically or manually align a list of microscopy images (**H&E**, **DAPI** etc) using a **Shiny App** incorporated within our analysis workflow. **Image-free alignment** extends this to spatial datasets that are missing their images, i.e. when either or both datasets only have points (cells, spots etc): VoltRon rasterizes the points into images and aligns the rasterized versions with a semi-automated coarse-to-fine approach (see [Spatial Data Alignment](registration.html#image-free-alignment)). Once aligned, feature data and metadata level information can be transferred across aligned tissue sections. 
 
 In addition, VoltRon provides a number of spatially aware data analysis methods to detecting niches (i.e. **Niche Clustering**) within tissues. VoltRon allows estimating niches associated with each cell by incorporating the cell type level information around each cell or spot. We either detect cellular populations/compositions within a spatial neighborhood of a cell to create these niche level information (e.g. Xenium) or we estimate the cell type abundances of spots (e.g. Visium, DBIT-Seq) from a reference single cell data (Seurat, SingleCellExperiment etc.) with already annotated cell types. VoltRon can also use these spatial neighborhood to detect hot spots (i.e. **Hot Spot Analysis**) of features, cell types and even molecular densities.
 
@@ -69,7 +69,7 @@ In addition, VoltRon provides a number of spatially aware data analysis methods 
    <td onclick="location.href='registration.html';"> 
       <p class ="tutorial"> Spatial Data Alignment </p>
       <div style = "margin: 5%"><img src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/registration.png" class="center"></div>
-      <p style = "margin-top: 3%"> Automated and manual alignment of spatial data assays</p>
+      <p style = "margin-top: 3%"> Automated, manual and image-free alignment of spatial data assays</p>
    </td>
    <td onclick="location.href='multiomic.html';">
       <p class ="tutorial"> Multi-omics Integration </p>

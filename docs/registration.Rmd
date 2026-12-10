@@ -705,8 +705,7 @@ More information on the spatial datasets and the study can be also be found on t
 In cases where at least of the spatial omics datasets are missing their images, we can use the spatial
 distribution of the cells, spots or observations from the VoltRon object to align to another objects with either observations or images. 
 
-We first import the DBIT-Seq data, and we also subset based on transcript counts
-by spot to 
+We first import the DBIT-Seq data, and we also filter out some spots based on transcript counts.
 
 ```{r eval = FALSE, class.source="watch-out"}
 # DBIT-seq
@@ -759,7 +758,8 @@ image_file <- "Ms_Embryo_031523_Scan1.qptiff"
 RBioFormats::read.metadata(image_file)
 ```
 
-```ImageMetadata list of length 7 
+```
+ImageMetadata list of length 7 
 
  series res sizeX sizeY sizeC sizeZ sizeT total
  1      1   11520 12960 22    1     1     22   
@@ -781,8 +781,8 @@ vr_qupath <- importQuPathIF(measurements = measurements,
 ```
 
 Here, the DBIT-Seq data does not have any image, whereas the mIF does. 
-However, we can use the **registerSpatialData** function to warp/align a collection of observations to another collection or an image. Since at least one VoltRon object is missing its image, the resulting alignment 
-can only be performed manually. Thus we select landmark points and perform an affine or homograph transformation.
+However, we can use the **registerSpatialData** function to warp/align a collection of observations to another collection or an image. VoltRon rasterizes point clouds to perform image-like alignment. Since at least one VoltRon object is missing its image, the coarse alignment can only be performed manually. Thus we select landmark points and perform an affine or homograph transformation. However, a fine alignment with B-spline method is performed on the rasterized
+image after manual alignment. 
  
 ```{r eval = FALSE, class.source="watch-out"}
 dbit_req <- registerSpatialData(reference_spatdata = vr_qupath, 
@@ -866,3 +866,30 @@ g1 | g2
 ```
 
 <img width="92%" height="92%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/registration_transfer_DBIT.png" class="center">
+
+<br>
+
+# MERFISH vs MERFISH
+
+In this use case, we will align two **MERFISH** datasets of mouse brain sections (**S2R2** and **S2R3**) generated with the **Vizgen MERSCOPE** platform. Neither dataset is imported with an image, hence we rely on [image-free alignment](#image-free-alignment) where VoltRon rasterizes the cells of both sections into images before aligning them. The source and more information on the data can be found at [Vizgen MERFISH mouse brain map](https://info.vizgen.com/mouse-brain-map). 
+
+### Image Free Alignment
+
+We import both sections with **importMERFISH**, which reads the output folder of a MERSCOPE region. Since the alignment only depends on the positions of the cells, we set **import_segments = FALSE** to import the cells as centroids without reading their cell boundaries. Transcripts are not imported either, unless **import_molecules = TRUE** is set. We then flip the coordinates of both sections vertically with **flipCoordinates**. Note that VoltRon warns that no image was found while flipping since these objects do not have any images. 
+
+```{r eval = FALSE, class.source="watch-out"}
+vr_mf1 <- importMERFISH(dir.path = "../../data/vizgen/MouseBrain/S2R2/", sample_name = "S2R2", import_segments = FALSE)
+vr_mf1 <- flipCoordinates(vr_mf1)
+vr_mf2 <- importMERFISH(dir.path = "../../data/vizgen/MouseBrain/S2R3/", sample_name = "S2R3", import_segments = FALSE)
+vr_mf2 <- flipCoordinates(vr_mf2)
+```
+
+We can now use the **registerSpatialData** function to align the second section (query) onto the first section (reference). We select "Affine + Non-Rigid" and "BSpline (SimpleITK)" options to conduct non-rigid alignment using a coarse-to-fine alignment approach. However, the coarse alignment can only be performed manually by selecting landmark points. Since the cells are rasterised into images, the app also lets us set the **Blur** of each section which simplifies images before alignment and improves alignment accuracy. Essentially, blur is the the width of the gaussian kernel that each cell is drawn with, which is by default half of the median distance between neighboring cells. This simplifies rasterised images of point clouds
+
+```{r eval = FALSE, class.source="watch-out"}
+merfish_reg <- registerSpatialData(reference_spatdata = vr_mf1, query_spatdata = vr_mf2)
+```
+
+<img width="92%" height="92%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/registration_MERFISH.png" class="center">
+
+<br>

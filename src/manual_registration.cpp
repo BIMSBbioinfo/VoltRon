@@ -76,46 +76,6 @@ void alignImagesTPS(Mat &im1,
                                    "Coarse", coarse_ssim_map);
 }
 
-// align images with TPS algorithm
-void alignImagesTPS_points(Rcpp::NumericMatrix &query_data,
-                           Rcpp::NumericMatrix &dataReg,
-                           Rcpp::List &keypoints, 
-                           Rcpp::NumericMatrix query_landmark, 
-                           Rcpp::NumericMatrix reference_landmark)
-{
-  // seed
-  cv::setRNGSeed(0);
-  RNG rng(12345);
-  Scalar value;
-  
-  // Get landmarks as Point2f
-  std::vector<cv::Point2f> query_mat = numericMatrixToPoint2f(query_landmark);
-  std::vector<cv::Point2f> ref_mat = numericMatrixToPoint2f(reference_landmark);
-  
-  // Get data as Point2f
-  std::vector<cv::Point2f> query_data_mat = numericMatrixToPoint2f(query_data);
-
-  // get matches
-  std::vector<cv::DMatch> matches;
-  for (unsigned int i = 0; i < ref_mat.size(); i++)
-    matches.push_back(cv::DMatch(i, i, 0));
-  
-  // calculate transformation
-  Ptr<ThinPlateSplineShapeTransformer> tps = cv::createThinPlateSplineShapeTransformer(0);
-  tps->estimateTransformation(ref_mat, query_mat, matches);
-  
-  // apply transformation to coordinates
-  std::vector<cv::Point2f> query_data_reg;
-  tps->applyTransformation(query_data_mat, query_data_reg);
-  
-  // save keypoints 
-  keypoints[0] = point2fToNumericMatrix(ref_mat);
-  keypoints[1] = point2fToNumericMatrix(query_mat); 
-  
-  // transform points
-  dataReg = point2fToNumericMatrix(query_data_reg);
-}
-
 // align images with FLANN algorithm
 void alignImagesAffineTPS(Mat &im1, 
                           Mat &im2, 
@@ -219,72 +179,6 @@ void alignImagesAffineTPS(Mat &im1,
   }
 }
 
-// align images with FLANN algorithm
-void alignImagesAffineTPS_points(Rcpp::NumericMatrix &query_data,
-                                 Rcpp::NumericMatrix &dataReg,
-                                 Mat &h, Rcpp::List &keypoints,
-                                 Rcpp::NumericMatrix query_landmark, 
-                                 Rcpp::NumericMatrix reference_landmark,
-                                 const bool run_Affine, 
-                                 const bool run_TPS)
-{
-  // seed
-  cv::setRNGSeed(0);
-  RNG rng(12345);
-  Scalar value;
-  
-  // message
-  Rcout << "Running Coarse Alignment (Manual)" << endl;
-  
-  // Get landmarks as Point2f
-  std::vector<cv::Point2f> query_mat = numericMatrixToPoint2f(query_landmark);
-  std::vector<cv::Point2f> ref_mat = numericMatrixToPoint2f(reference_landmark);
-  
-  // Get data as Point2f
-  std::vector<cv::Point2f> query_data_mat = numericMatrixToPoint2f(query_data);
-
-  // get matches
-  std::vector<cv::DMatch> matches;
-  for (unsigned int i = 0; i < ref_mat.size(); i++)
-    matches.push_back(cv::DMatch(i, i, 0));
-  
-  // calculate homography transformation
-  Rcout << "Calculating" << (run_Affine ? " (Affine) " : " (Homography) ") << "Transformation Matrix" << endl;
-
-  std::vector<cv::Point2f> query_reg;
-  std::vector<cv::Point2f> query_data_reg;
-  if(run_Affine){
-    h = estimateAffine2D(query_mat, ref_mat);
-    cv::transform(query_mat, query_reg, h);
-    cv::transform(query_data_mat, query_data_reg, h);
-  } else {
-    h = findHomography(query_mat, ref_mat);
-    cv::perspectiveTransform(query_mat, query_reg, h);
-    cv::perspectiveTransform(query_data_mat, query_data_reg, h);
-  }
-
-  if(run_TPS){
-    
-    // message
-    Rcout << "Running Fine Alignment (Thin-Plate-Spline)" << endl;
-
-    // calculate TPS transformation
-    Ptr<ThinPlateSplineShapeTransformer> tps = cv::createThinPlateSplineShapeTransformer(0);
-    tps->estimateTransformation(ref_mat, query_reg, matches);
-      
-    // apply transformation to coordinates
-    tps->applyTransformation(query_data_reg, query_data_reg);
-    
-    // save keypoints 
-    keypoints[0] = point2fToNumericMatrix(ref_mat);
-    keypoints[1] = point2fToNumericMatrix(query_reg); 
-  
-  } 
-  
-  // save data  
-  dataReg = point2fToNumericMatrix(query_data_reg);
-}
-
 // [[Rcpp::export]]
 Rcpp::List manual_registeration_rawvector(Rcpp::RawVector ref_image, 
                                           Rcpp::RawVector query_image,
@@ -366,53 +260,3 @@ Rcpp::List manual_registeration_rawvector(Rcpp::RawVector ref_image,
   
   return out;
 }
-
-// [[Rcpp::export]]
-Rcpp::List manual_registeration_matrix(Rcpp::NumericMatrix query_data,
-                                       Rcpp::NumericMatrix reference_landmark, 
-                                       Rcpp::NumericMatrix query_landmark,
-                                       Rcpp::String method, 
-                                       Rcpp::String nonrigid,
-                                       const int nthreads = -1)
-{
-  // threads
-  cv::setNumThreads(nthreads);
-  
-  // Return data
-  Rcpp::List out(2);
-  Rcpp::List out_trans(2);
-  Rcpp::List keypoints(2);
-  Mat h;
-  Rcpp::NumericMatrix dataReg;
-  
-  // get params
-  const bool run_TPS = (strcmp(method.get_cstring(), "Homography + Non-Rigid") == 0 || 
-                        strcmp(method.get_cstring(), "Affine + Non-Rigid") == 0) && 
-                        strcmp(nonrigid.get_cstring(), "TPS (OpenCV)") == 0;
-  const bool run_Affine = (strcmp(method.get_cstring(), "Affine") == 0 || 
-                           strcmp(method.get_cstring(), "Affine + Non-Rigid") == 0);
- 
- // AffineHomography + Non-rigid (TPS)
- if(strcmp(method.get_cstring(), "Non-Rigid") != 0){
-   alignImagesAffineTPS_points(query_data, dataReg,
-                               h, keypoints,
-                               query_landmark, reference_landmark,
-                               run_Affine, run_TPS);
-   out_trans[0] = matToNumericMatrix(h.clone());
- }
- 
- if(strcmp(method.get_cstring(), "Non-Rigid") == 0){
-   alignImagesTPS_points(query_data, dataReg,
-                         keypoints,
-                         query_landmark, 
-                         reference_landmark);
- } 
- 
- // transformation matrix, can be either a matrix, set of keypoints or both
- out_trans[1] = keypoints;
- out[0] = out_trans;
- out[1] = dataReg;
- 
- return out;
-}
-  

@@ -143,22 +143,6 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
-// manual_registeration_matrix
-Rcpp::List manual_registeration_matrix(Rcpp::NumericMatrix query_data, Rcpp::NumericMatrix reference_landmark, Rcpp::NumericMatrix query_landmark, Rcpp::String method, Rcpp::String nonrigid, const int nthreads);
-RcppExport SEXP _VoltRon_manual_registeration_matrix(SEXP query_dataSEXP, SEXP reference_landmarkSEXP, SEXP query_landmarkSEXP, SEXP methodSEXP, SEXP nonrigidSEXP, SEXP nthreadsSEXP) {
-BEGIN_RCPP
-    Rcpp::RObject rcpp_result_gen;
-    Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type query_data(query_dataSEXP);
-    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type reference_landmark(reference_landmarkSEXP);
-    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type query_landmark(query_landmarkSEXP);
-    Rcpp::traits::input_parameter< Rcpp::String >::type method(methodSEXP);
-    Rcpp::traits::input_parameter< Rcpp::String >::type nonrigid(nonrigidSEXP);
-    Rcpp::traits::input_parameter< const int >::type nthreads(nthreadsSEXP);
-    rcpp_result_gen = Rcpp::wrap(manual_registeration_matrix(query_data, reference_landmark, query_landmark, method, nonrigid, nthreads));
-    return rcpp_result_gen;
-END_RCPP
-}
 // applyRcppMapping
 Rcpp::NumericMatrix applyRcppMapping(Rcpp::NumericMatrix coords, Rcpp::List mapping, const int nthreads);
 RcppExport SEXP _VoltRon_applyRcppMapping(SEXP coordsSEXP, SEXP mappingSEXP, SEXP nthreadsSEXP) {
@@ -182,6 +166,25 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< Rcpp::NumericMatrix& >::type trans_mat(trans_matSEXP);
     Rcpp::traits::input_parameter< Rcpp::NumericVector& >::type ssize(ssizeSEXP);
     rcpp_result_gen = Rcpp::wrap(generateOverlapMask(dsize, trans_mat, ssize));
+    return rcpp_result_gen;
+END_RCPP
+}
+// rasterize_points
+NumericVector rasterize_points(NumericVector x, NumericVector y, NumericVector w, NumericVector X, NumericVector Y, double dx, NumericVector blur, bool windowing, bool wavelet);
+RcppExport SEXP _VoltRon_rasterize_points(SEXP xSEXP, SEXP ySEXP, SEXP wSEXP, SEXP XSEXP, SEXP YSEXP, SEXP dxSEXP, SEXP blurSEXP, SEXP windowingSEXP, SEXP waveletSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< NumericVector >::type x(xSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type w(wSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type X(XSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type Y(YSEXP);
+    Rcpp::traits::input_parameter< double >::type dx(dxSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type blur(blurSEXP);
+    Rcpp::traits::input_parameter< bool >::type windowing(windowingSEXP);
+    Rcpp::traits::input_parameter< bool >::type wavelet(waveletSEXP);
+    rcpp_result_gen = Rcpp::wrap(rasterize_points(x, y, w, X, Y, dx, blur, windowing, wavelet));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -227,9 +230,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_VoltRon_warpImageAuto", (DL_FUNC) &_VoltRon_warpImageAuto, 7},
     {"_VoltRon_warpImageManual", (DL_FUNC) &_VoltRon_warpImageManual, 7},
     {"_VoltRon_manual_registeration_rawvector", (DL_FUNC) &_VoltRon_manual_registeration_rawvector, 14},
-    {"_VoltRon_manual_registeration_matrix", (DL_FUNC) &_VoltRon_manual_registeration_matrix, 6},
     {"_VoltRon_applyRcppMapping", (DL_FUNC) &_VoltRon_applyRcppMapping, 3},
     {"_VoltRon_generateOverlapMask", (DL_FUNC) &_VoltRon_generateOverlapMask, 3},
+    {"_VoltRon_rasterize_points", (DL_FUNC) &_VoltRon_rasterize_points, 9},
     {"_VoltRon_build_snn_rank", (DL_FUNC) &_VoltRon_build_snn_rank, 1},
     {"_VoltRon_build_snn_number", (DL_FUNC) &_VoltRon_build_snn_number, 1},
     {"_VoltRon_replacePatternInRcppVectorWrapper", (DL_FUNC) &_VoltRon_replacePatternInRcppVectorWrapper, 3},

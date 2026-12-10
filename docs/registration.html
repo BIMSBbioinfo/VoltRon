@@ -1124,8 +1124,8 @@ class="uri">https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE308167</a></li
 their images, we can use the spatial distribution of the cells, spots or
 observations from the VoltRon object to align to another objects with
 either observations or images.</p>
-<p>We first import the DBIT-Seq data, and we also subset based on
-transcript counts by spot to</p>
+<p>We first import the DBIT-Seq data, and we also filter out some spots
+based on transcript counts.</p>
 <pre class="r watch-out"><code># DBIT-seq
 vr_dbit &lt;- importDBITSeq(path.rna = &quot;GSM9239729_Mouse_embryo_FFPE_1_stdata_names.tsv&quot;)
 vr_dbit &lt;- subset(vr_dbit, Count &gt; 1000)</code></pre>
@@ -1169,19 +1169,17 @@ if(!requireNamespace(&quot;RBioFormats&quot;))
 # image metadata
 image_file &lt;- &quot;Ms_Embryo_031523_Scan1.qptiff&quot;
 RBioFormats::read.metadata(image_file)</code></pre>
-<p>```ImageMetadata list of length 7</p>
-<p>series res sizeX sizeY sizeC sizeZ sizeT total 1 1 11520 12960 22 1 1
-22<br />
-1 2 5760 6480 22 1 1 22<br />
-1 3 2880 3240 22 1 1 22<br />
-1 4 1440 1620 22 1 1 22<br />
-2 1 360 405 3 1 1 3<br />
-3 1 1239 2717 3 1 1 3<br />
-4 1 960 720 3 1 1 3</p>
-<pre><code>
+<pre><code>ImageMetadata list of length 7 
 
-```{.r .watch-out}
-# import CODEX PhenoCycler-Fusion
+ series res sizeX sizeY sizeC sizeZ sizeT total
+ 1      1   11520 12960 22    1     1     22   
+ 1      2   5760  6480  22    1     1     22   
+ 1      3   2880  3240  22    1     1     22   
+ 1      4   1440  1620  22    1     1     22   
+ 2      1   360   405   3     1     1     3    
+ 3      1   1239  2717  3     1     1     3    
+ 4      1   960   720   3     1     1     3    </code></pre>
+<pre class="r watch-out"><code># import CODEX PhenoCycler-Fusion
 vr_qupath &lt;- importQuPathIF(measurements = measurements, 
                             image = image_file, 
                             series = 1, resolution = 3, 
@@ -1190,10 +1188,12 @@ vr_qupath &lt;- importQuPathIF(measurements = measurements,
 <p>Here, the DBIT-Seq data does not have any image, whereas the mIF
 does. However, we can use the <strong>registerSpatialData</strong>
 function to warp/align a collection of observations to another
-collection or an image. Since at least one VoltRon object is missing its
-image, the resulting alignment can only be performed manually. Thus we
+collection or an image. VoltRon rasterizes point clouds to perform
+image-like alignment. Since at least one VoltRon object is missing its
+image, the coarse alignment can only be performed manually. Thus we
 select landmark points and perform an affine or homograph
-transformation.</p>
+transformation. However, a fine alignment with B-spline method is
+performed on the rasterized image after manual alignment.</p>
 <pre class="r watch-out"><code>dbit_req &lt;- registerSpatialData(reference_spatdata = vr_qupath, 
                                 query_spatdata = vr_dbit)</code></pre>
 <p><img width="92%" height="92%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/registration_DBIT_mIF.png" class="center"></p>
@@ -1253,6 +1253,49 @@ g2 &lt;- vrSpatialFeaturePlot(vr_all, assay = &quot;Assay2&quot;, features = &qu
                            channel = &quot;DAPI&quot;, alpha = 1, spatial = &quot;main_reg&quot;)
 g1 | g2</code></pre>
 <p><img width="92%" height="92%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/registration_transfer_DBIT.png" class="center"></p>
+<p><br></p>
+</div>
+</div>
+<div id="merfish-vs-merfish" class="section level1">
+<h1>MERFISH vs MERFISH</h1>
+<p>In this use case, we will align two <strong>MERFISH</strong> datasets
+of mouse brain sections (<strong>S2R2</strong> and
+<strong>S2R3</strong>) generated with the <strong>Vizgen
+MERSCOPE</strong> platform. Neither dataset is imported with an image,
+hence we rely on <a href="#image-free-alignment">image-free
+alignment</a> where VoltRon rasterizes the cells of both sections into
+images before aligning them. The source and more information on the data
+can be found at <a href="https://info.vizgen.com/mouse-brain-map">Vizgen
+MERFISH mouse brain map</a>.</p>
+<div id="image-free-alignment-1" class="section level3">
+<h3>Image Free Alignment</h3>
+<p>We import both sections with <strong>importMERFISH</strong>, which
+reads the output folder of a MERSCOPE region. Since the alignment only
+depends on the positions of the cells, we set <strong>import_segments =
+FALSE</strong> to import the cells as centroids without reading their
+cell boundaries. Transcripts are not imported either, unless
+<strong>import_molecules = TRUE</strong> is set. We then flip the
+coordinates of both sections vertically with
+<strong>flipCoordinates</strong>. Note that VoltRon warns that no image
+was found while flipping since these objects do not have any images.</p>
+<pre class="r watch-out"><code>vr_mf1 &lt;- importMERFISH(dir.path = &quot;../../data/vizgen/MouseBrain/S2R2/&quot;, sample_name = &quot;S2R2&quot;, import_segments = FALSE)
+vr_mf1 &lt;- flipCoordinates(vr_mf1)
+vr_mf2 &lt;- importMERFISH(dir.path = &quot;../../data/vizgen/MouseBrain/S2R3/&quot;, sample_name = &quot;S2R3&quot;, import_segments = FALSE)
+vr_mf2 &lt;- flipCoordinates(vr_mf2)</code></pre>
+<p>We can now use the <strong>registerSpatialData</strong> function to
+align the second section (query) onto the first section (reference). We
+select “Affine + Non-Rigid” and “BSpline (SimpleITK)” options to conduct
+non-rigid alignment using a coarse-to-fine alignment approach. However,
+the coarse alignment can only be performed manually by selecting
+landmark points. Since the cells are rasterised into images, the app
+also lets us set the <strong>Blur</strong> of each section which
+simplifies images before alignment and improves alignment accuracy.
+Essentially, blur is the the width of the gaussian kernel that each cell
+is drawn with, which is by default half of the median distance between
+neighboring cells. This simplifies rasterised images of point clouds</p>
+<pre class="r watch-out"><code>merfish_reg &lt;- registerSpatialData(reference_spatdata = vr_mf1, query_spatdata = vr_mf2)</code></pre>
+<p><img width="92%" height="92%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/registration_MERFISH.png" class="center"></p>
+<p><br></p>
 </div>
 </div>
 

@@ -2,15 +2,16 @@
 % Please edit documentation in R/registration.R
 \name{warpSimpleITKImage}
 \alias{warpSimpleITKImage}
-\title{getRcppWarpImage}
+\title{warpSimpleITKImage}
 \usage{
 warpSimpleITKImage(query_image, mapping)
 }
 \arguments{
 \item{query_image}{query image}
 
-\item{mapping}{a list of the homography matrices and TPS keypoints}
+\item{mapping}{a named list of Elastix transform parameters, i.e. the 
+\code{image} element of the SimpleITK transformation stored in a mapping}
 }
 \description{
-Warping a query image given a homography image
+Warping a query image with a B-spline transformation of SimpleITK (Elastix)
 }
