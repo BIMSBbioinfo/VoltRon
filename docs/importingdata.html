@@ -862,6 +862,100 @@ profiles.</p>
 <pre class="r watch-out"><code>CosMxR1 &lt;- importCosMx(tiledbURI = &quot;MuBrainDataRelease/&quot;, import_molecules = TRUE)</code></pre>
 <p></br></p>
 </div>
+<div id="merfish-vizgen" class="section level2">
+<h2>MERFISH (Vizgen)</h2>
+<p></br></p>
+<img width="85%" height="85%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/merfish_summary.png" class="center">
+<p style="margin-left:1.4cm; margin-top:0.2cm; font-size:80%;">
+<em> Image Credit: <a
+href="https://spatial.lifestrandsgx.com/vizgen-merscope-ultra"
+class="uri">https://spatial.lifestrandsgx.com/vizgen-merscope-ultra</a>
+</em>
+</p>
+<p>The <a href="https://vizgen.com/merscope-platform/">Vizgen
+MERSCOPE</a> platform is a high-plex spatial transcriptomics technology
+based on multiplexed error-robust FISH (<strong>MERFISH</strong>) which
+captures the spatial localization of both (i) transcripts from hundreds
+of genes as well as (ii) the single cells with transcriptomics
+profiles.</p>
+<p>We will use the readouts of a MERSCOPE region, e.g. the mouse brain
+sections of the <a href="https://info.vizgen.com/mouse-brain-map">Vizgen
+MERFISH mouse brain map</a>.</p>
+<p>We use the <strong>importMERFISH</strong> function to import the
+MERSCOPE readouts and create a VoltRon object. Here, we point to the
+output folder of a region with the <strong>dir.path</strong> argument
+and also determine the name of this sample
+(<strong>sample_name</strong>). The folder should include the cell by
+gene count matrix (<strong>cell_by_gene.csv</strong>), the cell metadata
+with the cell centroids (<strong>cell_metadata.csv</strong>) and the
+cell boundaries. File names may have a suffix
+(e.g. <strong>cell_by_gene_S1R1.csv</strong>) and the CSV files can be
+gzipped.</p>
+<pre class="r watch-out"><code>vr_merfish &lt;- importMERFISH(&quot;MERSCOPE/region_0/&quot;, sample_name = &quot;S1R1&quot;)</code></pre>
+<pre><code>VoltRon Object
+S1R1:
+  Layers: Section1
+Assays: MERFISH(Main)</code></pre>
+<p></br></p>
+<p>By default (<strong>import_segments = TRUE</strong>), the cell
+boundaries are imported as the segments of cells. VoltRon detects the
+format of the cell boundaries automatically:</p>
+<ul>
+<li>a single <strong>cell_boundaries.parquet</strong> file, which
+requires the <strong>arrow</strong> and <strong>sf</strong> packages,
+or</li>
+<li>a <strong>cell_boundaries</strong> folder of HDF5 files (one file
+per field of view), which requires the <strong>rhdf5</strong>
+package.</li>
+</ul>
+<p>If both exist, the parquet file is used. Please install the packages
+that are required for your data before importing.</p>
+<pre class="r watch-out"><code># parquet file
+install.packages(c(&quot;arrow&quot;, &quot;sf&quot;))
+
+# folder of HDF5 files
+BiocManager::install(&quot;rhdf5&quot;)</code></pre>
+<p>MERSCOPE segments cells at seven z-planes (0 to 6). The
+<strong>z_index</strong> argument determines the plane of the cell
+boundaries to import (default is <strong>3</strong>). Cells with no
+boundary at this plane are represented by their closest available
+plane.</p>
+<pre class="r watch-out"><code>vr_merfish &lt;- importMERFISH(&quot;MERSCOPE/region_0/&quot;, sample_name = &quot;S1R1&quot;, z_index = 2)</code></pre>
+<p>If you do not need the cell boundaries, set <strong>import_segments =
+FALSE</strong> to import cells as centroids only. In this case, the cell
+boundaries are neither searched for nor do they require any of the
+packages above, and importing is faster. This is also sufficient for <a
+href="registration.html#image-free-alignment-merfish">image-free
+alignment</a> of MERFISH sections.</p>
+<pre class="r watch-out"><code>vr_merfish &lt;- importMERFISH(&quot;MERSCOPE/region_0/&quot;, sample_name = &quot;S1R1&quot;, 
+                            import_segments = FALSE)</code></pre>
+<p></br></p>
+<p>You can use the <strong>import_molecules</strong> argument to import
+positions and features of the transcripts
+(<strong>detected_transcripts.csv</strong>) along with the single cell
+profiles. Transcripts are connected to cells by the
+<strong>cell_id</strong> column of the file, which is only available in
+more recent versions of MERSCOPE.</p>
+<pre class="r watch-out"><code>vr_merfish &lt;- importMERFISH(&quot;MERSCOPE/region_0/&quot;, sample_name = &quot;S1R1&quot;, 
+                            import_molecules = TRUE)
+vr_merfish</code></pre>
+<pre><code>VoltRon Object
+S1R1:
+  Layers: Section1
+Assays: MERFISH(Main) MERFISH_mol</code></pre>
+<p>MERSCOPE panels include “Blank” barcodes, i.e. negative control
+codewords that do not target any gene. These are removed from both the
+cell by gene matrix and the molecule assay by default. Set
+<strong>import_blanks = TRUE</strong> to keep them, e.g. to estimate the
+false discovery rate of transcript detection.</p>
+<pre class="r watch-out"><code>vr_merfish &lt;- importMERFISH(&quot;MERSCOPE/region_0/&quot;, sample_name = &quot;S1R1&quot;, 
+                            import_molecules = TRUE, import_blanks = TRUE)</code></pre>
+<p>Note that MERSCOPE outputs are imported without an image, hence the
+VoltRon object has no image to display or register. See the <a
+href="registration.html#merfish-vs-merfish">MERFISH vs MERFISH</a>
+tutorial for aligning two MERFISH sections without images.</p>
+<p></br></p>
+</div>
 <div id="stomics-mgi" class="section level2">
 <h2>STOmics (MGI)</h2>
 <img width="90%" height="90%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/stomics_summary.png" class="center">

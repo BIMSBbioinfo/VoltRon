@@ -1,9 +1,9 @@
 mapping_parameters_file <- system.file(package = "VoltRon", "extdata/xenium_mappingparameters.rds")
 mapping_parameters <- readRDS(mapping_parameters_file)
-mapping_parameters$nonrigid <- "OpenCV"
+mapping_parameters$nonrigid <- "TPS (OpenCV)"
 mapping_parameters_nonrigid_file <- system.file(package = "VoltRon", "extdata/xenium_mappingparameters_nonrigid.rds")
 mapping_parameters_nonrigid <- readRDS(mapping_parameters_nonrigid_file)
-mapping_parameters_nonrigid$nonrigid <- "OpenCV"
+mapping_parameters_nonrigid$nonrigid <- "TPS (OpenCV)"
 
 # mapping parameters with landmarks (coarse alignment) for rasterized points,
 # i.e. spatial datasets without images
@@ -65,8 +65,8 @@ test_that("registeration non-rigid", {
   # get data
   data("xenium_data")
   
-  # TPS 
-  # mapping_parameters_nonrigid$nonrigid <- "TPS (OpenCV)"
+  # TPS, the exact name is required to run the non-rigid TPS (OpenCV) alignment
+  mapping_parameters_nonrigid$nonrigid <- "TPS (OpenCV)"
   
   # non-interactive
   registerSpatialData(reference_spatdata = xenium_data, 
