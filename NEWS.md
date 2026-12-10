@@ -1,8 +1,13 @@
+# VoltRon 0.3.3
+
+-   `registerSpatialData` now rasterizes the spatial points (cells, spots) of assays 
+    with no images into images before alignment (#309).
+
 # VoltRon 0.3.2
 
 -   Intersection and Bhattacharyya measures are deprecated where SSIM and
     Matte's MI are used only after registration.
--   add support for czi images
+-   add support for czi images.
 
 # VoltRon 0.3.1
 
