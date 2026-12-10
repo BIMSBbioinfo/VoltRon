@@ -1124,8 +1124,8 @@ class="uri">https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE308167</a></li
 their images, we can use the spatial distribution of the cells, spots or
 observations from the VoltRon object to align to another objects with
 either observations or images.</p>
-<p>We first import the DBIT-Seq data, and we also subset based on
-transcript counts by spot to</p>
+<p>We first import the DBIT-Seq data, and we also filter out some spots
+based on transcript counts.</p>
 <pre class="r watch-out"><code># DBIT-seq
 vr_dbit &lt;- importDBITSeq(path.rna = &quot;GSM9239729_Mouse_embryo_FFPE_1_stdata_names.tsv&quot;)
 vr_dbit &lt;- subset(vr_dbit, Count &gt; 1000)</code></pre>
@@ -1253,6 +1253,49 @@ g2 &lt;- vrSpatialFeaturePlot(vr_all, assay = &quot;Assay2&quot;, features = &qu
                            channel = &quot;DAPI&quot;, alpha = 1, spatial = &quot;main_reg&quot;)
 g1 | g2</code></pre>
 <p><img width="92%" height="92%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/registration_transfer_DBIT.png" class="center"></p>
+<p><br></p>
+</div>
+</div>
+<div id="merfish-vs-merfish" class="section level1">
+<h1>MERFISH vs MERFISH</h1>
+<p>In this use case, we will align two <strong>MERFISH</strong> datasets
+of mouse brain sections (<strong>S2R2</strong> and
+<strong>S2R3</strong>) generated with the <strong>Vizgen
+MERSCOPE</strong> platform. Neither dataset is imported with an image,
+hence we rely on <a href="#image-free-alignment">image-free
+alignment</a> where VoltRon rasterizes the cells of both sections into
+images before aligning them. The source and more information on the data
+can be found at <a href="https://info.vizgen.com/mouse-brain-map">Vizgen
+MERFISH mouse brain map</a>.</p>
+<div id="image-free-alignment-1" class="section level3">
+<h3>Image Free Alignment</h3>
+<p>We import both sections with <strong>importMERFISH</strong>, which
+reads the output folder of a MERSCOPE region. Since the alignment only
+depends on the positions of the cells, we set <strong>import_segments =
+FALSE</strong> to import the cells as centroids without reading their
+cell boundaries. Transcripts are not imported either, unless
+<strong>import_molecules = TRUE</strong> is set. We then flip the
+coordinates of both sections vertically with
+<strong>flipCoordinates</strong>. Note that VoltRon warns that no image
+was found while flipping since these objects do not have any images.</p>
+<pre class="r watch-out"><code>vr_mf1 &lt;- importMERFISH(dir.path = &quot;../../data/vizgen/MouseBrain/S2R2/&quot;, sample_name = &quot;S2R2&quot;, import_segments = FALSE)
+vr_mf1 &lt;- flipCoordinates(vr_mf1)
+vr_mf2 &lt;- importMERFISH(dir.path = &quot;../../data/vizgen/MouseBrain/S2R3/&quot;, sample_name = &quot;S2R3&quot;, import_segments = FALSE)
+vr_mf2 &lt;- flipCoordinates(vr_mf2)</code></pre>
+<p>We can now use the <strong>registerSpatialData</strong> function to
+align the second section (query) onto the first section (reference). We
+select “Affine + Non-Rigid” and “BSpline (SimpleITK)” options to conduct
+non-rigid alignment using a coarse-to-fine alignment approach. However,
+the coarse alignment can only be performed manually by selecting
+landmark points. Since the cells are rasterised into images, the app
+also lets us set the <strong>Blur</strong> of each section which
+simplifies images before alignment and improves alignment accuracy.
+Essentially, blur is the the width of the gaussian kernel that each cell
+is drawn with, which is by default half of the median distance between
+neighboring cells. This simplifies rasterised images of point clouds</p>
+<pre class="r watch-out"><code>merfish_reg &lt;- registerSpatialData(reference_spatdata = vr_mf1, query_spatdata = vr_mf2)</code></pre>
+<p><img width="92%" height="92%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/registration_MERFISH.png" class="center"></p>
+<p><br></p>
 </div>
 </div>
 
