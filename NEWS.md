@@ -5,9 +5,9 @@
 -   The B-spline (SimpleITK) transformation in a registration mapping is now stored as
     plain Elastix transform parameters instead of `TransformixImageFilter` pointers. 
     Mapping for observations are defined using `SimpleITK::InvertDisplacementFieldImageFilter` (#311).
--   Added `importMERFISH` for importing Vizgen MERSCOPE (MERFISH) data. Cell boundaries are 
+-   Added `importMERFISH` function for importing Vizgen MERSCOPE (MERFISH) data. Cell boundaries are 
     detected automatically as either a single parquet file or a folder of HDF5 files, and 
-    both cell boundaries (`import_segments`) and transcripts (`import_molecules`) are optional (#312)
+    both cell boundaries (`import_segments`) and transcripts (`import_molecules`) are optional (#313)
     
 # VoltRon 0.3.3
 
