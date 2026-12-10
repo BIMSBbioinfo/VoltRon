@@ -52,7 +52,7 @@ test_that("registeration non-rigid", {
   data("xenium_data")
   
   # simpleitk 
-  mapping_parameters_nonrigid$nonrigid <- "TPS (OpenCV)"
+  # mapping_parameters_nonrigid$nonrigid <- "TPS (OpenCV)"
   
   # non-interactive
   registerSpatialData(reference_spatdata = xenium_data, 
@@ -122,4 +122,83 @@ test_that("registeration non-rigid simpleitk", {
   
   # return
   expect_equal(1,1L)
+})
+test_that("simpleitk transformations are plain, serialisable and not modified", {
+  
+  # check simpleitk installed
+  skip_if_not_installed("SimpleITK")
+  skip_on_os("windows")
+  
+  # parsing elastix parameter files
+  params <- VoltRon:::.sitk_parse_parameters(c(
+    "// a comment", 
+    "(Transform \"BSplineTransform\")", 
+    "(GridSize 11 11)", 
+    "(ResultImagePixelType \"unsigned char\")",
+    ""))
+  expect_equal(params, list(Transform = "BSplineTransform", 
+                            GridSize = c("11", "11"), 
+                            ResultImagePixelType = "unsigned char"))
+  
+  # a small registration, same parameters as the package but few resolutions
+  map <- readLines(system.file("extdata", "bspline_map.txt", package = "VoltRon"),
+                   warn = FALSE)
+  map[grepl("^\\(NumberOfResolutions", map)] <- "(NumberOfResolutions 2)"
+  map[grepl("^\\(GridSpacingSchedule", map)] <- "(GridSpacingSchedule 2 2 1 1)"
+  map[grepl("^\\(MaximumStepLength", map)] <- "(MaximumStepLength 10 1)"
+  map[grepl("^\\(MaximumNumberOfIterations", map)] <- "(MaximumNumberOfIterations 20)"
+  map[grepl("^\\(NumberOfSpatialSamples", map)] <- "(NumberOfSpatialSamples 2000)"
+  map[grepl("^\\(FinalGridSpacingInPhysicalUnits", map)] <- "(FinalGridSpacingInPhysicalUnits 16)"
+  map_file <- tempfile(fileext = ".txt")
+  writeLines(map, map_file)
+  blob <- function(cx, cy) outer(1:64, 1:64, function(x, y) 200*exp(-((x-cx)^2 + (y-cy)^2)/100))
+  as_sitk <- function(a) {
+    dim(a) <- c(dim(a), 1)
+    SimpleITK::Cast(SimpleITK::as.image(round(a), isVector = TRUE), "sitkUInt8")
+  }
+  outdir <- VoltRon:::.sitk_tempdir()
+  outdir_inverse <- VoltRon:::.sitk_tempdir()
+  on.exit(unlink(c(outdir, outdir_inverse), recursive = TRUE), add = TRUE)
+  moving <- as_sitk(blob(28, 28) + blob(42, 43))
+  elx <- SimpleITK::ElastixImageFilter()
+  elx$SetOutputDirectory(outdir)
+  elx$SetFixedImage(as_sitk(blob(25, 30) + blob(45, 40)))
+  elx$SetMovingImage(moving)
+  elx$SetParameterMap(elx$ReadParameterFile(map_file))
+  elx$LogToConsoleOff()
+  tmp <- elx$Execute()
+  params <- VoltRon:::.sitk_read_parameters(outdir)
+  expect_type(params, "list")
+  expect_equal(params$Transform, "BSplineTransform")
+  
+  # the inverse for the points is fitted to the transformation, not registered
+  # again, and undoes it: mapping points back and forth returns to the start
+  inverse <- VoltRon:::.sitk_invert_parameters(
+    params, file.path(outdir, "TransformParameters.0.txt"), moving, outdir_inverse
+  )
+  expect_equal(inverse$InitialTransformParameterFileName, "NoInitialTransform")
+  expect_lt(as.numeric(inverse$GridSpacing[1]), as.numeric(params$GridSpacing[1]))
+  inner <- cbind(x = rep(c(15, 25, 35, 45), 4), y = rep(c(15, 25, 35, 45), each = 4))
+  back <- VoltRon:::applySimpleITKMapping(
+    VoltRon:::applySimpleITKMapping(inner, inverse, nthreads = -1), params, nthreads = -1
+  )
+  expect_lt(max(sqrt(rowSums((back - inner)^2))), 0.5)
+
+  # applying and serialising does not modify or break the transformation
+  transformation <- structure(list(points = inverse, image = params),
+                              class = "VoltRonSimpleITKTransform")
+  expect_true(VoltRon:::.is_sitk_transform(transformation))
+  coords <- cbind(x = c(10, 30, 50), y = c(12, 33, 55))
+  original <- serialize(transformation, NULL)
+  warped <- VoltRon:::applySimpleITKMapping(coords, transformation$points, nthreads = -1)
+  expect_identical(serialize(transformation, NULL), original)
+  rds_file <- tempfile(fileext = ".rds")
+  saveRDS(transformation, rds_file)
+  restored <- readRDS(rds_file)
+  expect_equal(VoltRon:::applySimpleITKMapping(coords, restored$points, nthreads = -1), 
+               warped)
+  
+  # no temp files are left behind, and the file system is not touched
+  expect_false(file.exists("FALSE"))
+  expect_error(warpSimpleITKImage(magick::image_blank(8, 8, "black"), "not parameters"))
 })

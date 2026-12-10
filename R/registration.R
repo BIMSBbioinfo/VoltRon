@@ -2669,6 +2669,136 @@ convertToSitkImage <- function(img){
 }
 
 ####
+# SimpleITK Transformations ####
+####
+
+# The B-spline transformation of a SimpleITK (Elastix) registration is stored in
+# the mapping as a plain list of Elastix transform parameters (see
+# `.sitk_read_parameters`), not as a TransformixImageFilter. Filters are
+# pointers into C++ memory: they cannot be saved/restored (a restored pointer
+# crashes R), and they are modified whenever they are used. A new filter is
+# built from the stored parameters each time a transformation is applied
+# (see `.sitk_transformix`), so the stored mapping is never modified.
+
+#' .sitk_tempdir
+#'
+#' A new and empty temporary directory, the caller removes it with `on.exit`
+#'
+#' @noRd
+.sitk_tempdir <- function(){
+  tmpdir <- tempfile("voltron_sitk_")
+  dir.create(tmpdir)
+  tmpdir
+}
+
+#' .sitk_parse_parameters
+#'
+#' Parse the lines of an Elastix parameter file, e.g. "(GridSize 10 12)" or
+#' '(ResultImagePixelType "unsigned char")', into a named list of character
+#' vectors, one for each parameter
+#'
+#' @noRd
+.sitk_parse_parameters <- function(lines){
+  lines <- trimws(lines)
+  lines <- lines[startsWith(lines, "(") & endsWith(lines, ")")]
+  body <- substr(lines, 2, nchar(lines) - 1)
+  keys <- sub("\\s.*$", "", body)
+  values <- trimws(sub("^\\S+\\s*", "", body))
+  values <- lapply(values, function(v) {
+    gsub("\"", "", regmatches(v, gregexpr("\"[^\"]*\"|[^[:space:]]+", v))[[1]])
+  })
+  names(values) <- keys
+  values[lengths(values) > 0]
+}
+
+#' .sitk_read_parameters
+#'
+#' Read the transform parameters Elastix wrote into its output directory
+#'
+#' @noRd
+.sitk_read_parameters <- function(outdir){
+  param_file <- file.path(outdir, "TransformParameters.0.txt")
+  if(!file.exists(param_file))
+    stop("SimpleITK registration did not write any transform parameters")
+  .sitk_parse_parameters(readLines(param_file, warn = FALSE))
+}
+
+#' .sitk_invert_parameters
+#'
+#' The inverse of a B-spline transformation, to map points from the moving
+#' image to the fixed image (Elastix transformations map points from the fixed
+#' to the moving image). The inverse is fitted to the forward transformation
+#' with the displacement magnitude penalty (see "Inverting transformations" in
+#' the Elastix manual), which uses no image data, so this is much cheaper than
+#' registering the images again and is consistent with the forward
+#' transformation used to warp the image. See `bspline_inverse_map.txt`.
+#'
+#' The accuracy of the inverse is limited by its grid, so it is fitted on a
+#' grid that is twice as fine as the one of the forward transformation.
+#'
+#' @param parameters the forward transform parameters, as a list
+#' @param parameter_file the file of the forward transform parameters
+#' @param image the moving image, to get the physical domain of the transformation
+#' @param outdir directory to write the Elastix output
+#'
+#' @noRd
+.sitk_invert_parameters <- function(parameters, parameter_file, image, outdir){
+
+  # a small blank image with the same physical domain as the image, as no
+  # image data is used and the transform parameters (size, spacing) are of this image
+  npixels <- 128L
+  spacing <- image$GetSpacing() * image$GetSize() / npixels
+  blank <- SimpleITK::Image(c(npixels, npixels), "sitkUInt8")
+  blank$SetSpacing(spacing)
+  blank$SetDirection(image$GetDirection())
+  blank$SetOrigin(image$GetOrigin() - image$GetSpacing() / 2 + spacing / 2)
+
+  # fit the inverse, which is the transform for moving to fixed
+  elx <- SimpleITK::ElastixImageFilter()
+  elx$SetOutputDirectory(outdir)
+  elx$SetFixedImage(blank)
+  elx$SetMovingImage(blank)
+  elx$SetInitialTransformParameterFileName(parameter_file)
+  elx$SetParameterMap(elx$ReadParameterFile(
+    system.file("extdata", "bspline_inverse_map.txt", package = "VoltRon")
+  ))
+  elx$SetParameter("FinalGridSpacingInPhysicalUnits",
+                   as.character(as.numeric(parameters[["GridSpacing"]]) / 2))
+  elx$LogToConsoleOff()
+  tmp <- elx$Execute()
+
+  # the inverse alone, without the forward transform as its initial transform
+  inverse <- .sitk_read_parameters(outdir)
+  inverse[["InitialTransformParameterFileName"]] <- "NoInitialTransform"
+  inverse
+}
+
+#' .sitk_transformix
+#'
+#' Build a new TransformixImageFilter from a list of transform parameters
+#'
+#' @noRd
+.sitk_transformix <- function(parameters){
+  tfx <- SimpleITK::TransformixImageFilter()
+  tfx$LogToConsoleOff()
+  tfx$SetTransformParameterMap(
+    SimpleITK::ElastixImageFilter()$GetDefaultParameterMap("bspline")
+  )
+  for(key in names(parameters))
+    tfx$SetTransformParameter(key, parameters[[key]])
+  tfx
+}
+
+#' .is_sitk_transform
+#'
+#' Is the non-rigid part of a mapping a SimpleITK transformation ?
+#'
+#' @noRd
+.is_sitk_transform <- function(x){
+  inherits(x, "VoltRonSimpleITKTransform")
+}
+
+####
 # Managing Mappings ####
 ####
 
@@ -2707,10 +2837,10 @@ applyMapping <- function(coords, mapping){
   # mapping
   mapping_new <- mapping
   if(!is.null(mapping[[1]][[2]])){
-    if(is(mapping[[1]][[2]][[1]], "_p_itk__simple__TransformixImageFilter")){
+    if(.is_sitk_transform(mapping[[1]][[2]])){
       mapping_new[[1]] <- list(mapping[[1]][[1]], NULL)
       coords <- applyRcppMapping(coords, mapping_new, nthreads)
-      coords <- applySimpleITKMapping(coords, mapping[[1]][[2]][[1]], nthreads)
+      coords <- applySimpleITKMapping(coords, mapping[[1]][[2]][["points"]], nthreads)
     } else {
       coords <- applyRcppMapping(coords, mapping, nthreads)
     }
@@ -2730,10 +2860,9 @@ applySimpleITKMapping <- function(coords, mapping, nthreads){
          ", this is gonna take a while :)")
   }
   
-  # temp dir, delete later
-  tmpdir <- tempdir()
-  tmpdir <- file.path(tmpdir, "SimpleITK")
-  dir.create(tmpdir, showWarnings = FALSE)
+  # temp dir, a new one for every call and deleted on exit
+  tmpdir <- .sitk_tempdir()
+  on.exit(unlink(tmpdir, recursive = TRUE), add = TRUE)
   
   # multi threading
   if(nthreads >= 1){
@@ -2750,14 +2879,15 @@ applySimpleITKMapping <- function(coords, mapping, nthreads){
   input_file <- file.path(tmpdir, "inputpoints.txt")
   output_file <- file.path(tmpdir, "outputpoints.txt")
   
-  # apply transformation
-  tfx <- mapping
-  suppressWarnings(file.remove(input_file, showWarnings = FALSE))
+  # apply transformation, using a new filter built from the stored parameters
+  # so that the mapping itself is never modified
+  tfx <- .sitk_transformix(mapping)
   cat("point\n", nrow(coords), "\n", file = input_file)
   utils::write.table(coords, input_file, append = TRUE,
                      col.names = FALSE, row.names = FALSE, quote = FALSE)
   tfx$SetOutputDirectory(tmpdir)
   tfx$SetFixedPointSetFileName(input_file)
+  tfx$SetMovingImage(SimpleITK::Image(c(1L, 1L), "sitkFloat32"))
   tmp <- tfx$Execute()
   
   # get points
@@ -2770,9 +2900,6 @@ applySimpleITKMapping <- function(coords, mapping, nthreads){
       as.numeric(tmp)
     })
   )
-  
-  # delete dir
-  unlink(tmpdir, recursive = TRUE)
   
   # return 
   coords
@@ -2905,7 +3032,7 @@ warpImage <- function(ref_image, query_image, mapping) {
   # mapping
   mapping_new <- mapping
   if(!is.null(mapping[[1]][[2]])){
-    if(is(mapping[[1]][[2]][[2]], "_p_itk__simple__TransformixImageFilter")){
+    if(.is_sitk_transform(mapping[[1]][[2]])){
       mapping_new[[1]] <- list(mapping[[1]][[1]], NULL)
       
       # warp image in OpenCV
@@ -2921,11 +3048,11 @@ warpImage <- function(ref_image, query_image, mapping) {
       
       # warp image in SimpleITK
       if(!is.null(mapping[[1]][[2]])){
-        if(is(mapping[[1]][[2]][[2]], "_p_itk__simple__TransformixImageFilter")){
+        if(.is_sitk_transform(mapping[[1]][[2]])){
           query_image <- magick::image_read(query_image)
           query_image <- warpSimpleITKImage(
             query_image = query_image,
-            mapping = mapping[[1]][[2]][[2]]
+            mapping = mapping[[1]][[2]][["image"]]
           ) 
         }
       }
@@ -2959,12 +3086,13 @@ warpImage <- function(ref_image, query_image, mapping) {
   query_image
 }
 
-#' getRcppWarpImage
+#' warpSimpleITKImage
 #'
-#' Warping a query image given a homography image
+#' Warping a query image with a B-spline transformation of SimpleITK (Elastix)
 #'
 #' @param query_image query image
-#' @param mapping a list of the homography matrices and TPS keypoints
+#' @param mapping a named list of Elastix transform parameters, i.e. the
+#' \code{image} element of the SimpleITK transformation stored in a mapping
 #'
 #' @importFrom magick image_read image_data
 #'
@@ -2978,10 +3106,14 @@ warpSimpleITKImage <- function(query_image, mapping) {
          ", this is gonna take a while :)")
   }
   
-  # temp dir, delete later
-  tmpdir <- tempdir()
-  tmpdir <- file.path(tmpdir, "SimpleITK")
-  dir.create(tmpdir, showWarnings = FALSE)
+  # check the transformation
+  if (!is.list(mapping)) {
+    stop("'mapping' should be a list of Elastix transform parameters")
+  }
+
+  # temp dir, a new one for every call and deleted on exit
+  tmpdir <- .sitk_tempdir()
+  on.exit(unlink(tmpdir, recursive = TRUE), add = TRUE)
   
   # prepare images
   query_image1 <- as_EBImage(query_image)
@@ -2991,8 +3123,8 @@ warpSimpleITKImage <- function(query_image, mapping) {
   moving <- SimpleITK::ReadImage(file.path(tmpdir, "query_image.tiff"), 
                                  'sitkUInt8')
   
-  # register
-  tfx <- mapping
+  # a new filter built from the stored parameters, the mapping is not modified
+  tfx <- .sitk_transformix(mapping)
   
   # warp image
   tfx$SetOutputDirectory(tmpdir)
@@ -3002,9 +3134,6 @@ warpSimpleITKImage <- function(query_image, mapping) {
     SimpleITK::Cast(tfx$GetResultImage(), "sitkUInt8"),
     file.path(tmpdir, "result_img.tif"))
   query_image <- magick::image_read(file.path(tmpdir, "result_img.tif"))
-  
-  # delete dir
-  unlink(tmpdir, recursive = TRUE)
   
   # return
   query_image
@@ -4185,10 +4314,12 @@ getSimpleITKAutomatedRegistration <- function(
   
   # message 
   message("MESSAGE: Running B-Spline Alignment")
-  # temp dir, delete later
-  tmpdir <- tempdir()
-  tmpdir <- file.path(tmpdir, "SimpleITK")
-  dir.create(tmpdir, showWarnings = FALSE)
+
+  # temp dirs, one for each registration and deleted on exit. The transform
+  # parameters are read from here and stored in the mapping as plain lists
+  tmpdir_image <- .sitk_tempdir()
+  tmpdir_points <- .sitk_tempdir()
+  on.exit(unlink(c(tmpdir_image, tmpdir_points), recursive = TRUE), add = TRUE)
   
   # prepare images and masks
   fixed <- convertToSitkImage(ref_image)
@@ -4200,7 +4331,7 @@ getSimpleITKAutomatedRegistration <- function(
   
   # get registration for image
   elx <- SimpleITK::ElastixImageFilter()
-  elx$SetOutputDirectory(tmpdir)
+  elx$SetOutputDirectory(tmpdir_image)
   elx$SetFixedImage(fixed)
   elx$SetMovingImage(moving)
   # elx$SetMovingMask(mask) # Should we move the mask ?
@@ -4211,15 +4342,10 @@ getSimpleITKAutomatedRegistration <- function(
   elx$LogToConsoleOff()
   tmp <- elx$Execute()
   sitk_img <- elx$GetResultImage()
-  transform_param_map <- elx$GetTransformParameterMap()
-  tfx_image <- SimpleITK::TransformixImageFilter()
-  tfx_image$LogToConsoleOff()
-  tfx_image$SetTransformParameterMap(transform_param_map)
+  params_image <- .sitk_read_parameters(tmpdir_image)
   
   # warp mask
-  tfx_mask <- SimpleITK::TransformixImageFilter()
-  tfx_mask$LogToConsoleOff()
-  tfx_mask$SetTransformParameterMap(transform_param_map)
+  tfx_mask <- .sitk_transformix(params_image)
   mask$CopyInformation(moving)
   tfx_mask$SetMovingImage(mask)
   tmp <- tfx_mask$Execute()
@@ -4229,28 +4355,15 @@ getSimpleITKAutomatedRegistration <- function(
   aligned_mask <- magick::image_read(aligned_mask)
 
   # get transformation for the points and observations
-  elx <- SimpleITK::ElastixImageFilter()
-  elx$SetOutputDirectory(tmpdir)
-  elx$SetFixedImage(moving)
-  elx$SetFixedMask(mask)
-  elx$SetMovingImage(fixed)
-  mp <- SimpleITK:::ReadParameterFile(
-    system.file("extdata", "bspline_map.txt", package = "VoltRon")
+  params_points <- .sitk_invert_parameters(
+    parameters = params_image,
+    parameter_file = file.path(tmpdir_image, "TransformParameters.0.txt"),
+    image = moving,
+    outdir = tmpdir_points
   )
-  elx$SetParameterMap(mp)
-  elx$LogToConsoleOff()
-  tmp <- elx$Execute()
-  transform_param_map <- elx$GetTransformParameterMap()
-  tfx_points <- SimpleITK::TransformixImageFilter()
-  tfx_points$LogToConsoleOff()
-  tfx_points$SetTransformParameterMap(transform_param_map)
-  tfx_points$SetMovingImage(SimpleITK::Image(moving$GetSize(), 'sitkFloat32'))
   
   # aligned image
   aligned_image <- .sitk_to_magick(sitk_img)
-  
-  # delete dir
-  unlink(tmpdir, recursive = TRUE)
   
   # calculate alignment accuracy
   if(compute_accuracy){
@@ -4281,9 +4394,10 @@ getSimpleITKAutomatedRegistration <- function(
               coarse_ssim_map = coarse_ssim_map,
               fine_ssim_map = fine_ssim_map,
               overlay_image = overlay_image,
-              transformation = list(
-                tfx_points = tfx_points,
-                tfx_image = tfx_image
+              transformation = structure(
+                list(points = params_points,
+                     image = params_image),
+                class = "VoltRonSimpleITKTransform"
               )))
 }
 

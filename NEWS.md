@@ -1,3 +1,19 @@
+# VoltRon 0.3.3
+
+-   The B-spline (SimpleITK) transformation in a registration mapping is now stored as
+    plain Elastix transform parameters instead of `TransformixImageFilter` pointers. 
+    Mappings can now be saved with `saveRDS` and used after `readRDS` (restored pointers
+    crashed R), and applying a mapping no longer modifies it. `warpSimpleITKImage` now takes
+    these parameters as its `mapping` argument.
+-   The SimpleITK B-spline registration is no longer computed twice. The transformation for 
+    points (moving to fixed image) is now the inverse of the image transformation, fitted with 
+    Elastix's displacement magnitude penalty (see `inst/extdata/bspline_inverse_map.txt`) instead of a
+    second image registration. This takes about a second, and it is consistent with the
+    transformation used to warp the image, so coordinates and images are aligned the same way.
+-   SimpleITK registration and transformation use a new temporary directory for every
+    call, which is removed on exit, and no longer try to remove a file named `FALSE` in
+    the working directory.
+
 # VoltRon 0.3.2
 
 -   Intersection and Bhattacharyya measures are deprecated where SSIM and
