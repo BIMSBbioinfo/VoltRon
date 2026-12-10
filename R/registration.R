@@ -2753,7 +2753,12 @@ convertToSitkImage <- function(img){
 # pointers into C++ memory: they cannot be saved/restored (a restored pointer
 # crashes R), and they are modified whenever they are used. A new filter is
 # built from the stored parameters each time a transformation is applied
-# (see `.sitk_transformix`), so the stored mapping is never modified.
+# (see `.sitk_transformix`), so the stored mapping is never modified. This
+# transformation warps the image. The points are mapped in the other direction,
+# with the inverse of the transformation. It is not stored, as a displacement
+# field is large (about 13 MB), but built from the stored parameters whenever
+# points are mapped (see `.sitk_invert_field`, which takes about a second) and
+# applied in R.
 
 #' .sitk_tempdir
 #'
@@ -2798,54 +2803,106 @@ convertToSitkImage <- function(img){
   .sitk_parse_parameters(readLines(param_file, warn = FALSE))
 }
 
-#' .sitk_invert_parameters
+#' .sitk_invert_field
 #'
 #' The inverse of a B-spline transformation, to map points from the moving
 #' image to the fixed image (Elastix transformations map points from the fixed
-#' to the moving image). The inverse is fitted to the forward transformation
-#' with the displacement magnitude penalty (see "Inverting transformations" in
-#' the Elastix manual), which uses no image data, so this is much cheaper than
-#' registering the images again and is consistent with the forward
-#' transformation used to warp the image. See `bspline_inverse_map.txt`.
+#' to the moving image, which is the direction needed to warp the image but
+#' not the points). The B-spline is sampled into a dense displacement field
+#' which is inverted with the iterative inversion of ITK
+#' (`InvertDisplacementFieldImageFilter`), see `applyDisplacementFieldMapping`
+#' for how the inverse is applied to points.
 #'
-#' The accuracy of the inverse is limited by its grid, so it is fitted on a
-#' grid that is twice as fine as the one of the forward transformation.
+#' The field is sampled at the pixels of the transformation domain, i.e. the
+#' fixed image. When the longer side of the domain has more than `max_samples`
+#' pixels the field is sampled on a coarser grid instead, so the memory and the
+#' time used do not grow with the resolution of the registration. The
+#' displacement field is smooth, but the B-spline transformation of Elastix is
+#' the identity outside of the image domain, so a coarse grid is less accurate
+#' within a few grid steps of the image border.
 #'
 #' @param parameters the forward transform parameters, as a list
-#' @param parameter_file the file of the forward transform parameters
-#' @param image the moving image, to get the physical domain of the transformation
-#' @param outdir directory to write the Elastix output
+#' @param max_samples the maximum number of samples of the field along its longer side
+#' @param nthreads the number of threads, see the option `VoltRon.nthreads`
+#'
+#' @return a list of class `VoltRonDisplacementField` with the displacements of
+#' the inverse (x and y, an array of size nx x ny x 2), the origin and the
+#' spacing of the grid of the displacements
 #'
 #' @noRd
-.sitk_invert_parameters <- function(parameters, parameter_file, image, outdir){
+.sitk_invert_field <- function(parameters, max_samples = 1024L, nthreads = -1){
 
-  # a small blank image with the same physical domain as the image, as no
-  # image data is used and the transform parameters (size, spacing) are of this image
-  npixels <- 128L
-  spacing <- image$GetSpacing() * image$GetSize() / npixels
-  blank <- SimpleITK::Image(c(npixels, npixels), "sitkUInt8")
-  blank$SetSpacing(spacing)
-  blank$SetDirection(image$GetDirection())
-  blank$SetOrigin(image$GetOrigin() - image$GetSpacing() / 2 + spacing / 2)
+  # check SimpleITK
+  if (!requireNamespace('SimpleITK')) {
+    stop("Please install SimpleITK package!: ", 
+         "remotes::install_github('BIMSBbioinfo/SimpleITKRInstaller')", 
+         ", this is gonna take a while :)")
+  }
+  
+  # multi threading
+  if(nthreads >= 1){
+    SimpleITK:::ProcessObject_SetGlobalDefaultNumberOfThreads(
+      as.integer(nthreads)
+    )  
+    cat(paste0(
+      "Number of threads: ",
+      SimpleITK:::ProcessObject_GetGlobalDefaultNumberOfThreads(), "\n"
+    )) 
+  }
 
-  # fit the inverse, which is the transform for moving to fixed
-  elx <- SimpleITK::ElastixImageFilter()
-  elx$SetOutputDirectory(outdir)
-  elx$SetFixedImage(blank)
-  elx$SetMovingImage(blank)
-  elx$SetInitialTransformParameterFileName(parameter_file)
-  elx$SetParameterMap(elx$ReadParameterFile(
-    system.file("extdata", "bspline_inverse_map.txt", package = "VoltRon")
+  # the domain of the transformation, which is the fixed image
+  size <- as.numeric(parameters[["Size"]])
+  spacing <- as.numeric(parameters[["Spacing"]])
+  origin <- as.numeric(parameters[["Origin"]])
+  direction <- as.numeric(parameters[["Direction"]])
+  if(length(size) != 2 || !isTRUE(all.equal(direction, c(1, 0, 0, 1))))
+    stop("Only 2D transformations with no direction cosines can be inverted")
+
+  # the grid of the field covers the pixels of the domain from the first
+  # to the last pixel centre, with a step of one pixel if not too many samples
+  span <- (size - 1) * spacing
+  step <- max(min(spacing), max(span) / (max_samples - 1))
+  nsamples <- pmin(size, ceiling(round(span / step, 6)) + 1)
+  step <- span / (nsamples - 1)
+  grid <- parameters
+  grid[["Size"]] <- format(nsamples, scientific = FALSE, trim = TRUE)
+  grid[["Spacing"]] <- format(step, digits = 15, trim = TRUE)
+
+  # the forward transformation as a displacement field, u(x) = T(x) - x
+  tmpdir <- .sitk_tempdir()
+  on.exit(unlink(tmpdir, recursive = TRUE), add = TRUE)
+  tfx <- .sitk_transformix(grid)
+  tfx$ComputeDeformationFieldOn()
+  tfx$SetOutputDirectory(tmpdir)
+  tfx$SetMovingImage(SimpleITK::Image(c(1L, 1L), "sitkFloat32"))
+  tmp <- tfx$Execute()
+  forward <- SimpleITK::Cast(tfx$GetDeformationField(), "sitkVectorFloat64")
+
+  # a transformation that folds (a Jacobian determinant of zero or below) has no inverse
+  jacobian <- min(SimpleITK::as.array(
+    SimpleITK::DisplacementFieldJacobianDeterminant(forward)
   ))
-  elx$SetParameter("FinalGridSpacingInPhysicalUnits",
-                   as.character(as.numeric(parameters[["GridSpacing"]]) / 2))
-  elx$LogToConsoleOff()
-  tmp <- elx$Execute()
+  if(jacobian <= 0)
+    warning("The B-spline transformation folds (the minimum of its Jacobian ",
+            "determinant is ", format(jacobian, digits = 2), ") and cannot be ",
+            "inverted, so the coordinates mapped back to the fixed image may ",
+            "be inaccurate", call. = FALSE)
 
-  # the inverse alone, without the forward transform as its initial transform
-  inverse <- .sitk_read_parameters(outdir)
-  inverse[["InitialTransformParameterFileName"]] <- "NoInitialTransform"
-  inverse
+  # the inverse field, v(y) = T^-1(y) - y. The iterations are run until the
+  # inverse is accurate to a small fraction of a pixel (the defaults of ITK
+  # stop at 10 iterations). The border is not forced to zero displacement as
+  # the B-spline transformation has displacements there
+  inverter <- SimpleITK::InvertDisplacementFieldImageFilter()
+  inverter$SetMaximumNumberOfIterations(100L)
+  inverter$SetMeanErrorToleranceThreshold(1e-4)
+  inverter$SetMaxErrorToleranceThreshold(1e-2)
+  inverter$SetEnforceBoundaryCondition(FALSE)
+  inverse <- inverter$Execute(forward)
+
+  structure(
+    list(field = SimpleITK::as.array(inverse), origin = origin, spacing = step),
+    class = "VoltRonDisplacementField"
+  )
 }
 
 #' .sitk_transformix
@@ -3289,7 +3346,19 @@ applyMapping <- function(coords, mapping){
     if(.is_sitk_transform(mapping[[1]][[2]])){
       mapping_new[[1]] <- list(mapping[[1]][[1]], NULL)
       coords <- applyRcppMapping(coords, mapping_new, nthreads)
-      coords <- applySimpleITKMapping(coords, mapping[[1]][[2]][["points"]], nthreads)
+      transformation <- mapping[[1]][[2]]
+      if(is.null(transformation[["points"]])){
+        # the inverse of the transformation of the image, built when needed 
+        # as it is too large to be stored in the mapping
+        inverse <- .sitk_invert_field(transformation[["image"]], 
+                                      nthreads = nthreads)
+        coords <- applyDisplacementFieldMapping(coords, inverse)
+      } else {
+        # mappings made before the inverse was built when needed, which
+        # store the Elastix parameters of an inverse B-spline transformation
+        coords <- applySimpleITKMapping(coords, transformation[["points"]], 
+                                        nthreads)
+      }
     } else {
       coords <- applyRcppMapping(coords, mapping, nthreads)
     }
@@ -3352,6 +3421,53 @@ applySimpleITKMapping <- function(coords, mapping, nthreads){
   
   # return 
   coords
+}
+
+#' applyDisplacementFieldMapping
+#'
+#' Apply the inverse of a B-spline transformation, a displacement field (see
+#' `.sitk_invert_field`), to points. The displacements are interpolated
+#' bilinearly at the points, which is done in R and does not need SimpleITK.
+#' The B-spline transformation is the identity outside of the image domain, so
+#' points farther than half a sample outside of the field are not moved.
+#'
+#' @param coords a matrix or data frame with x and y columns
+#' @param mapping the inverse as a `VoltRonDisplacementField`
+#'
+#' @return a matrix of the new x and y coordinates
+#'
+#' @noRd
+applyDisplacementFieldMapping <- function(coords, mapping){
+  coords <- as.matrix(coords)
+  if(ncol(coords) != 2)
+    stop("Points should have two coordinates, x and y")
+  x <- as.numeric(coords[, 1])
+  y <- as.numeric(coords[, 2])
+  field <- mapping[["field"]]
+  nx <- dim(field)[1]
+  ny <- dim(field)[2]
+
+  # the position of the points on the grid of the field
+  gx <- (x - mapping[["origin"]][1]) / mapping[["spacing"]][1]
+  gy <- (y - mapping[["origin"]][2]) / mapping[["spacing"]][2]
+  inside <- !is.na(gx) & !is.na(gy) &
+    gx >= -0.5 & gx <= nx - 0.5 & gy >= -0.5 & gy <= ny - 0.5
+  gx <- pmin(pmax(gx, 0), nx - 1)
+  gy <- pmin(pmax(gy, 0), ny - 1)
+
+  # bilinear interpolation of the displacements
+  x0 <- pmin(floor(gx), nx - 2)
+  y0 <- pmin(floor(gy), ny - 2)
+  fx <- gx - x0
+  fy <- gy - y0
+  displacement <- function(k){
+    field[cbind(x0 + 1, y0 + 1, k)] * (1 - fx) * (1 - fy) +
+      field[cbind(x0 + 2, y0 + 1, k)] * fx * (1 - fy) +
+      field[cbind(x0 + 1, y0 + 2, k)] * (1 - fx) * fy +
+      field[cbind(x0 + 2, y0 + 2, k)] * fx * fy
+  }
+  cbind(x + ifelse(inside, displacement(1), 0),
+        y + ifelse(inside, displacement(2), 0))
 }
 
 
@@ -4727,11 +4843,10 @@ getSimpleITKAutomatedRegistration <- function(
   # message 
   message("MESSAGE: Running B-Spline Alignment")
 
-  # temp dirs, one for each registration and deleted on exit. The transform
-  # parameters are read from here and stored in the mapping as plain lists
+  # temp dir for the registration, deleted on exit. The transform parameters
+  # are read from here and stored in the mapping as plain lists
   tmpdir_image <- .sitk_tempdir()
-  tmpdir_points <- .sitk_tempdir()
-  on.exit(unlink(c(tmpdir_image, tmpdir_points), recursive = TRUE), add = TRUE)
+  on.exit(unlink(tmpdir_image, recursive = TRUE), add = TRUE)
   
   # prepare images and masks
   fixed <- convertToSitkImage(ref_image)
@@ -4766,14 +4881,6 @@ getSimpleITKAutomatedRegistration <- function(
   aligned_mask <- aperm(aligned_mask, c(2,1,3))
   aligned_mask <- magick::image_read(aligned_mask)
 
-  # get transformation for the points and observations
-  params_points <- .sitk_invert_parameters(
-    parameters = params_image,
-    parameter_file = file.path(tmpdir_image, "TransformParameters.0.txt"),
-    image = moving,
-    outdir = tmpdir_points
-  )
-  
   # aligned image
   aligned_image <- .sitk_to_magick(sitk_img)
   
@@ -4807,8 +4914,7 @@ getSimpleITKAutomatedRegistration <- function(
               fine_ssim_map = fine_ssim_map,
               overlay_image = overlay_image,
               transformation = structure(
-                list(points = params_points,
-                     image = params_image),
+                list(image = params_image),
                 class = "VoltRonSimpleITKTransform"
               )))
 }
