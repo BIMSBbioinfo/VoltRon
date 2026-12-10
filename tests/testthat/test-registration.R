@@ -5,6 +5,20 @@ mapping_parameters_nonrigid_file <- system.file(package = "VoltRon", "extdata/xe
 mapping_parameters_nonrigid <- readRDS(mapping_parameters_nonrigid_file)
 mapping_parameters_nonrigid$nonrigid <- "OpenCV"
 
+# mapping parameters with landmarks (coarse alignment) for rasterized points,
+# i.e. spatial datasets without images
+mapping_parameters_landmarks_file <- system.file(package = "VoltRon", "extdata/xenium_mappingparameters_landmarks.rds")
+mapping_parameters_landmarks <- readRDS(mapping_parameters_landmarks_file)
+
+# remove the image of a spatial dataset, spatial points are rasterized for registration
+remove_image <- function(object) {
+  assay <- vrAssayNames(object)
+  spatial <- vrMainSpatial(object[[assay]])
+  object[[assay]]@image[[spatial]]@image <- list()
+  object[[assay]]@image[[spatial]]@main_channel <- ""
+  object
+}
+
 test_that("registeration rigid + affine", {
   
   # get data
@@ -51,7 +65,7 @@ test_that("registeration non-rigid", {
   # get data
   data("xenium_data")
   
-  # simpleitk 
+  # TPS 
   # mapping_parameters_nonrigid$nonrigid <- "TPS (OpenCV)"
   
   # non-interactive
@@ -123,6 +137,119 @@ test_that("registeration non-rigid simpleitk", {
   # return
   expect_equal(1,1L)
 })
+
+test_that("registeration with rasterization (both imageless)", {
+  
+  # get data
+  data("xenium_data")
+  xenium_data_imageless <- remove_image(xenium_data)
+  
+  # automated, rasterized points
+  mapping_parameters_landmarks$automatictag <- TRUE
+  registerSpatialData(reference_spatdata = xenium_data_imageless, 
+                      query_spatdata = xenium_data_imageless, 
+                      mapping_parameters = mapping_parameters_landmarks, 
+                      interactive = FALSE)
+  
+  # landmarks, rasterized points
+  mapping_parameters_landmarks$automatictag <- FALSE
+  registerSpatialData(reference_spatdata = xenium_data_imageless, 
+                      query_spatdata = xenium_data_imageless, 
+                      mapping_parameters = mapping_parameters_landmarks, 
+                      interactive = FALSE)
+  mapping_parameters_landmarks$Method <- "Affine"
+  registerSpatialData(reference_spatdata = xenium_data_imageless, 
+                      query_spatdata = xenium_data_imageless, 
+                      mapping_parameters = mapping_parameters_landmarks, 
+                      interactive = FALSE)
+  
+  # non-rigid
+  mapping_parameters_landmarks$Method <- "Homography + Non-Rigid"
+  registerSpatialData(reference_spatdata = xenium_data_imageless, 
+                      query_spatdata = xenium_data_imageless, 
+                      mapping_parameters = mapping_parameters_landmarks, 
+                      interactive = FALSE)
+  
+  # return
+  expect_equal(1,1L)
+})
+
+test_that("registeration with rasterization (one imageless)", {
+  
+  # get data
+  data("xenium_data")
+  xenium_data_imageless <- remove_image(xenium_data)
+  
+  # image as reference, rasterized points as query
+  registerSpatialData(reference_spatdata = xenium_data, 
+                      query_spatdata = xenium_data_imageless, 
+                      mapping_parameters = mapping_parameters_landmarks, 
+                      interactive = FALSE)
+  mapping_parameters_landmarks$Method <- "Affine"
+  registerSpatialData(reference_spatdata = xenium_data, 
+                      query_spatdata = xenium_data_imageless, 
+                      mapping_parameters = mapping_parameters_landmarks, 
+                      interactive = FALSE)
+  
+  # rasterized points as reference, image as query
+  mapping_parameters_landmarks$Method <- "Homography"
+  registerSpatialData(reference_spatdata = xenium_data_imageless, 
+                      query_spatdata = xenium_data, 
+                      mapping_parameters = mapping_parameters_landmarks, 
+                      interactive = FALSE)
+  mapping_parameters_landmarks$Method <- "Affine"
+  registerSpatialData(reference_spatdata = xenium_data_imageless, 
+                      query_spatdata = xenium_data, 
+                      mapping_parameters = mapping_parameters_landmarks, 
+                      interactive = FALSE)
+  
+  # non-rigid
+  mapping_parameters_landmarks$Method <- "Homography + Non-Rigid"
+  registerSpatialData(reference_spatdata = xenium_data, 
+                      query_spatdata = xenium_data_imageless, 
+                      mapping_parameters = mapping_parameters_landmarks, 
+                      interactive = FALSE)
+  registerSpatialData(reference_spatdata = xenium_data_imageless, 
+                      query_spatdata = xenium_data, 
+                      mapping_parameters = mapping_parameters_landmarks, 
+                      interactive = FALSE)
+  
+  # return
+  expect_equal(1,1L)
+})
+
+test_that("registeration with rasterization non-rigid simpleitk", {
+  
+  # get data
+  data("xenium_data")
+  xenium_data_imageless <- remove_image(xenium_data)
+  
+  # check simpleitk installed
+  skip_if_not_installed("SimpleITK")
+  
+  # TODO: for now skip on windows, GHA does not work but works on local windows ?
+  skip_on_os("windows")
+  
+  # simpleitk 
+  mapping_parameters_landmarks$Method <- "Homography + Non-Rigid"
+  mapping_parameters_landmarks$nonrigid <- "SimpleITK"
+  
+  # image as reference, rasterized points as query
+  tmp <- registerSpatialData(reference_spatdata = xenium_data, 
+                      query_spatdata = xenium_data_imageless, 
+                      mapping_parameters = mapping_parameters_landmarks, 
+                      interactive = FALSE)
+  
+  # both imageless
+  tmp <- registerSpatialData(reference_spatdata = xenium_data_imageless, 
+                      query_spatdata = xenium_data_imageless, 
+                      mapping_parameters = mapping_parameters_landmarks, 
+                      interactive = FALSE)
+  
+  # return
+  expect_equal(1,1L)
+})
+
 test_that("simpleitk transformations are plain, serialisable and not modified", {
   
   # check simpleitk installed
@@ -183,7 +310,7 @@ test_that("simpleitk transformations are plain, serialisable and not modified", 
     VoltRon:::applySimpleITKMapping(inner, inverse, nthreads = -1), params, nthreads = -1
   )
   expect_lt(max(sqrt(rowSums((back - inner)^2))), 0.5)
-
+  
   # applying and serialising does not modify or break the transformation
   transformation <- structure(list(points = inverse, image = params),
                               class = "VoltRonSimpleITKTransform")

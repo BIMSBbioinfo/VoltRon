@@ -759,7 +759,8 @@ image_file <- "Ms_Embryo_031523_Scan1.qptiff"
 RBioFormats::read.metadata(image_file)
 ```
 
-```ImageMetadata list of length 7 
+```
+ImageMetadata list of length 7 
 
  series res sizeX sizeY sizeC sizeZ sizeT total
  1      1   11520 12960 22    1     1     22   
@@ -781,8 +782,8 @@ vr_qupath <- importQuPathIF(measurements = measurements,
 ```
 
 Here, the DBIT-Seq data does not have any image, whereas the mIF does. 
-However, we can use the **registerSpatialData** function to warp/align a collection of observations to another collection or an image. Since at least one VoltRon object is missing its image, the resulting alignment 
-can only be performed manually. Thus we select landmark points and perform an affine or homograph transformation.
+However, we can use the **registerSpatialData** function to warp/align a collection of observations to another collection or an image. VoltRon rasterizes point clouds to perform image-like alignment. Since at least one VoltRon object is missing its image, the coarse alignment can only be performed manually. Thus we select landmark points and perform an affine or homograph transformation. However, a fine alignment with B-spline method is performed on the rasterized
+image after manual alignment. 
  
 ```{r eval = FALSE, class.source="watch-out"}
 dbit_req <- registerSpatialData(reference_spatdata = vr_qupath, 
