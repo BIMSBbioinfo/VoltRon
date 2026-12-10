@@ -411,9 +411,14 @@ SimpleITK frameworks to align and synchronize spatial omics datasets
 using <strong>image registration</strong>. Users can automatically or
 manually align a list of microscopy images (<strong>H&amp;E</strong>,
 <strong>DAPI</strong> etc) using a <strong>Shiny App</strong>
-incorporated within our analysis workflow. Once aligned, feature data
-and metadata level information can be transferred across aligned tissue
-sections.</p>
+incorporated within our analysis workflow. <strong>Image-free
+alignment</strong> extends this to spatial datasets that are missing
+their images, i.e. when either or both datasets only have points (cells,
+spots etc): VoltRon rasterizes the points into images and aligns the
+rasterized versions with a semi-automated coarse-to-fine approach (see
+<a href="registration.html#image-free-alignment">Spatial Data
+Alignment</a>). Once aligned, feature data and metadata level
+information can be transferred across aligned tissue sections.</p>
 <p>In addition, VoltRon provides a number of spatially aware data
 analysis methods to detecting niches (i.e. <strong>Niche
 Clustering</strong>) within tissues. VoltRon allows estimating niches
@@ -438,7 +443,7 @@ Spatial Data Alignment
 <img src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/registration.png" class="center">
 </div>
 <p style="margin-top: 3%">
-Automated and manual alignment of spatial data assays
+Automated, manual and image-free alignment of spatial data assays
 </p>
 </td>
 <td onclick="location.href=&#39;multiomic.html&#39;;">
