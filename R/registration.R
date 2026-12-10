@@ -45,8 +45,14 @@ registerSpatialData <- function(
   }
 
   # get images from the list of objects, spatial points of objects
-  # without images are rasterized into images
-  orig_image_data_list <- lapply(spatdata_list, getRegistrationImages)
+  # without images are rasterized into images (with the blurs given in the
+  # mapping parameters, if any)
+  orig_image_data_list <- lapply(seq_along(spatdata_list), function(i) {
+    getRegistrationImages(
+      spatdata_list[[i]],
+      blur = getBlurParameter(mapping_parameters, i)
+    )
+  })
   orig_image_query_list_full <- lapply(orig_image_data_list, `[[`, "images")
 
   # parameters mapping coordinates to pixels of rasterized images,
@@ -149,7 +155,8 @@ registerSpatialData <- function(
             orig_image_channelname_list,
             centre = centre,
             type = "ref",
-            params = mapping_parameters
+            params = mapping_parameters,
+            raster_list = orig_image_raster_list
           ),
 
           br(),
@@ -172,7 +179,8 @@ registerSpatialData <- function(
             orig_image_channelname_list,
             centre = centre,
             type = "query",
-            params = mapping_parameters
+            params = mapping_parameters,
+            raster_list = orig_image_raster_list
           ),
 
           br(),
@@ -208,15 +216,23 @@ registerSpatialData <- function(
       input
     )
 
+    ## Images ####
+    # images (all channels and representative), image info and rasterization
+    # parameters, rasterized images change with their pixel size
+    img_data <- reactiveValues(
+      full = orig_image_query_list_full,
+      rep = orig_image_query_list,
+      info = getImageInfoList(orig_image_query_list),
+      raster = orig_image_raster_list
+    )
+
     ## get image and zoom info ####
-    orig_image_query_info_list <- getImageInfoList(orig_image_query_list)
-    zoom_list <- initiateZoomOptions(orig_image_query_info_list)
+    zoom_list <- initiateZoomOptions(isolate(img_data$info))
     manageImageZoomOptions(
       centre,
       register_ind,
       zoom_list,
-      orig_image_query_list,
-      orig_image_query_info_list,
+      img_data,
       input,
       output,
       session
@@ -231,8 +247,7 @@ registerSpatialData <- function(
       centre,
       register_ind,
       xyTable_list,
-      orig_image_query_list,
-      orig_image_query_info_list,
+      img_data,
       zoom_list,
       input,
       output,
@@ -248,7 +263,7 @@ registerSpatialData <- function(
       ssim_map_list,
       alignment_stats_list,
       spatdata_list,
-      orig_image_query_list,
+      img_data,
       xyTable_list,
       centre,
       register_ind,
@@ -261,10 +276,20 @@ registerSpatialData <- function(
       ssim_map_list,
       alignment_stats_list,
       spatdata_list,
-      orig_image_query_list_full,
+      img_data,
       orig_image_channelname_list,
       centre,
       register_ind,
+      input,
+      output,
+      session
+    )
+
+    ## Blur of rasterized images ####
+    manageRasterization(
+      spatdata_list,
+      img_data,
+      registration_mapping_list,
       input,
       output,
       session
@@ -274,14 +299,15 @@ registerSpatialData <- function(
     observe({
       # output the list of query images
       getImageOutput(
-        orig_image_query_list_full,
-        orig_image_query_info_list,
+        img_data$full,
+        img_data$info,
         xyTable_list,
         zoom_list,
         centre,
         input,
         output,
-        session
+        session,
+        raster_list = img_data$raster
       )
     })
 
@@ -296,8 +322,19 @@ registerSpatialData <- function(
       # mapping parameters
       mapping_parameters <- transferParameterInput(
         input,
-        image_list = orig_image_query_list
+        image_list = img_data$rep
       )
+
+      # blurs of the rasterized images that are used, rather than of the
+      # input boxes (which may not be applied yet)
+      for (i in seq_along(img_data$raster)) {
+        if (!is.null(img_data$raster[[i]])) {
+          for (type in c("ref", "query")) {
+            mapping_parameters[[paste0("blur_", type, "_image", i)]] <-
+              img_data$raster[[i]]$sigma
+          }
+        }
+      }
 
       results <- list(
         keypoints = keypoints,
@@ -316,8 +353,8 @@ registerSpatialData <- function(
           centre,
           input,
           reg_mode = ifelse(input$automatictag, "auto", "manual"),
-          image_list = orig_image_query_list,
-          raster_list = orig_image_raster_list
+          image_list = img_data$rep,
+          raster_list = img_data$raster
         )
       )
       
@@ -619,7 +656,8 @@ getSideBar <- function(params = NULL) {
 #' @param params mapping parameters
 #'
 #' @noRd
-getImageTabPanels <- function(len_images, channel_names, centre, type, params = NULL) {
+getImageTabPanels <- function(len_images, channel_names, centre, type, params = NULL,
+                              raster_list = NULL) {
   
   # get panel label
   label <- "Img "
@@ -685,6 +723,18 @@ getImageTabPanels <- function(len_images, channel_names, centre, type, params = 
                 choices = channel_names[[i]]
               )
             ),
+            # blur of the rasterized image of spatial points
+            if (!is.null(raster_list[[i]])) {
+              column(
+                4,
+                numericInput(
+                  paste0("blur_", type, "_image", i),
+                  "Blur:",
+                  value = raster_list[[i]]$sigma,
+                  min = 0
+                )
+              )
+            },
             column(
               4,
               sliderInput(
@@ -1335,13 +1385,19 @@ applyPerspectiveTransform <- function(
     }
   }
 
-  # images are warped to the pixel space of the reference image, which has to
-  # be the coordinate space of the reference to match the registered coordinates
+  # images are warped to the pixel space of the reference image, and moved to
+  # the coordinate space of the reference if it is a rasterized image, which
+  # is only possible if the rasterized image does not start at negative
+  # coordinates
   channel_names <- vrImageChannelNames(object[[assay]], return.report = FALSE)
-  if (length(channel_names) > 0 && !rasterMatchesCoords(ref_raster)) {
+  if (
+    length(channel_names) > 0 &&
+      !is.null(ref_raster) &&
+      any(ref_raster$origin < 0)
+  ) {
     message(
-      "Images of assay '", assay, "' are not registered since the rasterized ",
-      "image of the reference is shifted or downscaled"
+      "Images of assay '", assay, "' are not registered since the reference ",
+      "has negative coordinates"
     )
     channel_names <- NULL
   }
@@ -1516,13 +1572,19 @@ applyPerspectiveTransform <- function(
     }
   }
 
-  # if the reference has no images, move registered coordinates and segments
-  # from the pixel space of its rasterized image back to its coordinate space
+  # if the reference has no images, move registered coordinates, segments
+  # and images from the pixel space of its rasterized image back to its
+  # coordinate space
   if (!is.null(ref_raster)) {
     coords_reg <- rasterToCoords(coords_reg, ref_raster)
     if (length(segments_reg) > 0) {
       segments_reg <- lapply(segments_reg, rasterToCoords, params = ref_raster)
     }
+    image_reg_list <- lapply(
+      image_reg_list,
+      rasterImageToCoords,
+      params = ref_raster
+    )
   }
 
   # If there are images, make new image object
@@ -1594,9 +1656,10 @@ initateKeypoints <- function(
 #'
 #' @param centre center image index
 #' @param register_ind query image indices
-#' @param xyTable_list a list of keypoints x,y coordinates for each magick image
-#' @param image_list a lost of magick image
-#' @param info_list a list of magick image info on width and height
+#' @param xyTable_list a list of keypoints x,y coordinates for each magick
+#' image, keypoints of rasterized images are in the coordinates of the spatial
+#' points
+#' @param img_data shiny reactive values of images, see \code{registerSpatialData}
 #' @param zoom_list a list of x,y ranges of query and ref images
 #' @param input shiny input
 #' @param output shiny output
@@ -1607,8 +1670,7 @@ manageKeypoints <- function(
   centre,
   register_ind,
   xyTable_list,
-  image_list,
-  info_list,
+  img_data,
   zoom_list,
   input,
   output,
@@ -1633,7 +1695,7 @@ manageKeypoints <- function(
         )
         if (is.null(brush)) {
           # get image
-          image <- image_list[[i]]
+          image <- img_data$rep[[i]]
 
           # get and transform keypoints
           keypoint <- data.frame(
@@ -1686,6 +1748,12 @@ manageKeypoints <- function(
             paste0(type, "_image", i),
             input
           )
+
+          # keypoints of rasterized images are kept in the coordinates of
+          # the spatial points
+          if (!is.null(img_data$raster[[i]])) {
+            keypoint <- rasterToCoords(keypoint, img_data$raster[[i]])
+          }
 
           # insert keypoint to associated table
           ref_ind <- ifelse(type == "ref", i, i - 1) # select reference image
@@ -2019,6 +2087,12 @@ transferParameterInput <- function(params, image_list) {
         "_image",
         i
       )]]
+      input[[paste0("blur_", imgtype, "_image", i)]] <- params[[paste0(
+        "blur_",
+        imgtype,
+        "_image",
+        i
+      )]]
     }
   }
 
@@ -2141,8 +2215,7 @@ initiateZoomOptions <- function(info_list, input, output, session) {
 #' @param centre center image index
 #' @param register_ind query image indices
 #' @param zoom_list a list of x,y ranges of query and ref images
-#' @param image_list a list of transformed magick image
-#' @param info_list the list of image information
+#' @param img_data shiny reactive values of images, see \code{registerSpatialData}
 #' @param input shiny input
 #' @param output shiny output
 #' @param session shiny session
@@ -2152,8 +2225,7 @@ manageImageZoomOptions <- function(
   centre,
   register_ind,
   zoom_list,
-  image_list,
-  info_list,
+  img_data,
   input,
   output,
   session
@@ -2183,7 +2255,7 @@ manageImageZoomOptions <- function(
           )
 
           # get image
-          image <- image_list[[i]]
+          image <- img_data$rep[[i]]
 
           # get the transformed limits first and calculate width, then record transformed image
           limits_trans <- data.frame(x = limits[, 1], y = limits[, 2])
@@ -2241,8 +2313,8 @@ manageImageZoomOptions <- function(
           zoom_list[[paste0(i)]][[type]]$x <- brush_mat[, 1]
           zoom_list[[paste0(i)]][[type]]$y <- brush_mat[, 2]
         } else {
-          zoom_list[[paste0(i)]][[type]]$x <- c(0, info_list[[i]][1])
-          zoom_list[[paste0(i)]][[type]]$y <- c(0, info_list[[i]][2])
+          zoom_list[[paste0(i)]][[type]]$x <- c(0, img_data$info[[i]][1])
+          zoom_list[[paste0(i)]][[type]]$y <- c(0, img_data$info[[i]][2])
         }
       })
     })
@@ -2252,6 +2324,118 @@ manageImageZoomOptions <- function(
 ####
 # Managing Images ####
 ####
+
+#' manageRasterization
+#'
+#' Shiny observers for the blurs of rasterized images. The spatial points of a
+#' dataset are rasterized again when the blur of its image changes, and the
+#' reference and query panels of the dataset are kept in sync. The size of the
+#' image does not change, hence keypoints (in the coordinates of the spatial
+#' points) and the zoom are kept, whereas registration results are reset.
+#'
+#' @param spatdata_list a list of spatial data objects
+#' @param img_data shiny reactive values of images, see \code{registerSpatialData}
+#' @param registration_mapping_list a list of mappings of registered images
+#' @param input shiny input
+#' @param output shiny output
+#' @param session shiny session
+#'
+#' @noRd
+manageRasterization <- function(
+  spatdata_list,
+  img_data,
+  registration_mapping_list,
+  input,
+  output,
+  session
+) {
+  raster_list <- isolate(img_data$raster)
+  for (i in seq_along(raster_list)) {
+    if (is.null(raster_list[[i]])) {
+      next
+    }
+    for (type in c("ref", "query")) {
+      local({
+        i <- i
+        type <- type
+
+        # wait until the blur is typed in
+        blur <- shiny::debounce(
+          reactive(input[[paste0("blur_", type, "_image", i)]]),
+          1000
+        )
+
+        observeEvent(blur(), {
+          new_blur <- blur()
+          raster <- img_data$raster[[i]]
+          if (!isTRUE(is.numeric(new_blur) && length(new_blur) == 1 &&
+                      is.finite(new_blur))) {
+            return(NULL)
+          }
+          if (new_blur <= 0) {
+            showNotification("The blur should be a positive number!", type = "error")
+            new_blur <- raster$sigma
+          }
+
+          # the blur is at least a pixel
+          if (new_blur < raster$dx) {
+            showNotification(
+              paste0("The blur can't be smaller than a pixel (", raster$dx, ")!"),
+              type = "warning"
+            )
+            new_blur <- raster$dx
+          }
+
+          # rasterize the spatial points with the new blur
+          if (abs(new_blur - raster$sigma) > 1e-8 * raster$sigma) {
+            data <- withProgress(
+              message = paste0("Rasterizing Image ", i),
+              value = 0.5,
+              {
+                tryCatch(
+                  getRegistrationImages(spatdata_list[[i]], blur = new_blur),
+                  error = function(e) {
+                    showNotification(conditionMessage(e), type = "error")
+                    NULL
+                  }
+                )
+              }
+            )
+            if (!is.null(data)) {
+              # update images and rasterization parameters, the size of the
+              # image (and the zoom) stays the same
+              full <- img_data$full
+              full[[i]] <- data$images
+              img_data$full <- full
+              rep_images <- img_data$rep
+              rep_images[[i]] <- data$images[[1]]
+              img_data$rep <- rep_images
+              rasters <- img_data$raster
+              rasters[[i]] <- data$raster
+              img_data$raster <- rasters
+
+              # registrations with the previous image are not valid anymore
+              for (j in names(reactiveValuesToList(registration_mapping_list))) {
+                registration_mapping_list[[j]] <- NULL
+              }
+              shinyjs::hide(id = "done")
+              shinyjs::hide(id = "alignment-panel")
+            }
+          }
+
+          # show the blur in use in both panels of the dataset
+          for (t in c("ref", "query")) {
+            updateNumericInput(
+              session,
+              paste0("blur_", t, "_image", i),
+              value = img_data$raster[[i]]$sigma
+            )
+          }
+        })
+      })
+    }
+  }
+}
 
 #' getImageOutput
 #'
@@ -2265,6 +2449,8 @@ manageImageZoomOptions <- function(
 #' @param input shiny input
 #' @param output shiny output
 #' @param session shiny session
+#' @param raster_list the list of rasterization parameters, NULL for images
+#' that are not rasterized
 #'
 #' @importFrom magick image_ggplot image_resize image_crop geometry_size_percent
 #'
@@ -2277,7 +2463,8 @@ getImageOutput <- function(
   centre,
   input,
   output,
-  session
+  session,
+  raster_list = NULL
 ) {
   # get image types
   image_types <- c("ref", "query")
@@ -2293,6 +2480,12 @@ getImageOutput <- function(
         # select keypoints
         ref_ind <- ifelse(type == "ref", i, i - 1) # select reference image
         keypoints <- keypoints_list[[paste0(ref_ind, "-", ref_ind + 1)]][[type]]
+
+        # keypoints of rasterized images are in the coordinates of the
+        # spatial points, move them to the pixel space of the image
+        if (!is.null(raster_list[[i]]) && !is.null(keypoints)) {
+          keypoints <- coordsToRaster(as.data.frame(keypoints), raster_list[[i]])
+        }
 
         # transform image and keypoints
         img <- image_list[[i]][[input[[paste0("channel_", type, "_image", i)]]]]
@@ -2627,6 +2820,9 @@ convertToSitkImage <- function(img){
 #' into an image instead.
 #'
 #' @param spat a VoltRon object
+#' @param blur the blur (the width of the kernel of a point) of the rasterized
+#' image in the units of the coordinates, see \code{sigma} of
+#' \code{rasterizeSpatialPoints}
 #'
 #' @return a list of the images and the rasterization parameters (see
 #' \code{rasterizeSpatialPoints}), the latter is NULL if the assay has images
@@ -2634,7 +2830,7 @@ convertToSitkImage <- function(img){
 #' @importFrom magick image_read
 #'
 #' @noRd
-getRegistrationImages <- function(spat) {
+getRegistrationImages <- function(spat, blur = NULL) {
   assayname <- vrAssayNames(spat)
   channel_names <- vrImageChannelNames(
     spat[[assayname]],
@@ -2656,22 +2852,21 @@ getRegistrationImages <- function(spat) {
   }
 
   # rasterize spatial points if there are no images
-  raster <- rasterizeSpatialPoints(vrCoordinates(spat[[assayname]]))
+  raster <- rasterizeSpatialPoints(
+    vrCoordinates(spat[[assayname]]),
+    sigma = blur
+  )
   list(images = list(rasterized_points = raster$image), raster = raster$params)
 }
 
 #' rasterizeSpatialPoints
 #'
 #' Rasterize spatial points into a grayscale image, so that spatial datasets
-#' without images can be registered like images. The pixel space of the image
-#' is the coordinate space of the points: the image starts at the origin, a
-#' pixel is one unit of the coordinates wide and, as with other VoltRon images,
-#' the top row of the image holds the largest y coordinates. Hence, landmarks
-#' selected on the image are in the coordinates of the points. Only if the
-#' points have negative coordinates, or the image would have more than
-#' \code{max.pixel.size} pixels along a side, the image is shifted or
-#' downscaled, and coordinates are mapped to its pixel space with
-#' \code{coordsToRaster}.
+#' without images can be registered like images. As with other VoltRon images,
+#' the top row of the image holds the largest y coordinates. The image covers
+#' the extent of the points and has \code{max.pixel.size} pixels along its
+#' longest side. Coordinates are mapped to the pixel space of the image with
+#' \code{coordsToRaster}, and back with \code{rasterToCoords}.
 #'
 #' The rasterization adapts to the spacing of the points, so that both cells
 #' and spots (e.g. on a regular grid) give a tissue-like image: each point is
@@ -2682,24 +2877,26 @@ getRegistrationImages <- function(spat) {
 #' spots is displayed evenly with \code{point.intensity}.
 #'
 #' @param coords the coordinates of the spatial points
-#' @param max.pixel.size the maximum number of pixels along a side of the image
-#' @param sigma the width (standard deviation) of the gaussian kernel of a
-#' point in the units of the coordinates, by default half of the median
-#' distance between neighbouring points
+#' @param max.pixel.size the number of pixels along the longest side of the
+#' image
+#' @param sigma the blur, i.e. the width (standard deviation) of the gaussian
+#' kernel of a point in the units of the coordinates, by default half of the
+#' median distance between neighbouring points (rounded to three significant
+#' digits), and at least a pixel
 #' @param expand the expansion of the image beyond the extent of the points
 #' @param point.intensity the intensity (between 0 and 1) of the image at a
 #' typical point, i.e. at the median intensity of the image at the points
 #'
-#' @return a list of the magick image and the rasterization parameters, the
+#' @return a list of the magick image and the rasterization parameters: the
 #' origin and the size of pixels, that map coordinates to the pixel space of
-#' the image, see \code{coordsToRaster}
+#' the image (see \code{coordsToRaster}), and the blur that is used (sigma)
 #'
 #' @importFrom magick image_read
 #'
 #' @noRd
 rasterizeSpatialPoints <- function(
   coords,
-  max.pixel.size = 10000,
+  max.pixel.size = 2000,
   sigma = NULL,
   expand = 1.1,
   point.intensity = 0.5
@@ -2713,27 +2910,17 @@ rasterizeSpatialPoints <- function(
   hi <- apply(xy, 2, max)
   margin <- (expand - 1) / 2 * (hi - lo)
 
-  # the image starts at the origin, unless there are negative coordinates
-  origin <- ifelse(lo < 0, floor(lo - margin), 0)
-  extent <- hi + margin - origin
-  if (any(origin != 0)) {
-    message(
-      "Spatial points have negative coordinates, the rasterized image is ",
-      "shifted and landmarks on it are not in the coordinates of the points"
-    )
-  }
+  # the image covers the extent of the points, it does not start at negative
+  # coordinates unless there are negative coordinates
+  origin <- floor(lo - margin)
+  origin <- ifelse(lo >= 0, pmax(origin, 0), origin)
+  extent <- pmax(hi + margin - origin, .Machine$double.eps)
 
-  # a pixel per unit of coordinates, unless the image gets too large
-  dx <- 1
-  if (max(extent) > max.pixel.size) {
-    dx <- max(extent) / max.pixel.size
-    message(
-      "The rasterized image of the spatial points would have more than ",
-      max.pixel.size, " pixels along a side, hence it is downscaled by a ",
-      "factor of ", signif(dx, 3), " and landmarks on it are not in the ",
-      "coordinates of the points"
-    )
-  }
+  # pixel size, the longest side has (at most) max.pixel.size pixels, the
+  # pixel size is rounded up to three significant digits
+  dx <- max(extent) / max.pixel.size
+  digits <- 10^(floor(log10(dx)) - 2)
+  dx <- signif(ceiling(dx / digits - 1e-8) * digits, 3)
   size <- pmax(ceiling(extent / dx), 1)
 
   # evenly spaced (deterministic) subsample of at most n of N elements
@@ -2742,30 +2929,54 @@ rasterizeSpatialPoints <- function(
   # at most 10000 points to estimate the kernel width and the brightness
   query <- xy[subsample(nrow(xy), 10000), , drop = FALSE]
 
-  # kernel width, half of the median distance between neighbouring points, and
-  # at least a pixel
-  if (is.null(sigma)) {
+  # kernel width (blur), by default half of the median distance between
+  # neighbouring points, and at least a pixel
+  if (!is.null(sigma)) {
+    if (!isTRUE(is.numeric(sigma) && length(sigma) == 1 &&
+                is.finite(sigma) && sigma > 0)) {
+      stop("The blur should be a positive number!")
+    }
+  } else {
     nn_dist <- RANN::nn2(xy, query, k = min(2, nrow(xy)))$nn.dists
     nn_dist <- nn_dist[, ncol(nn_dist)]
-    sigma <- stats::median(nn_dist[nn_dist > 0]) / 2
+    sigma <- signif(stats::median(nn_dist[nn_dist > 0]) / 2, 3)
     if (!is.finite(sigma)) sigma <- dx
   }
   sigma <- max(sigma, dx)
 
-  # rasterize with pixel centers on the grid, rows of the raster go from the
-  # smallest to the largest y, the kernel of .rasterize has a standard
-  # deviation of 2 * blur pixels
+  # pixel centers of the image
+  pixels_x <- origin[["x"]] + (seq_len(size[["x"]]) - 0.5) * dx
+  pixels_y <- origin[["y"]] + (seq_len(size[["y"]]) - 0.5) * dx
+
+  # a kernel wider than 4 pixels is rasterized on a coarser grid of a quarter
+  # of its width (the cost per point is then bounded) and interpolated
+  # linearly to the pixels, a gaussian sampled this way is interpolated with an
+  # error below 1%
+  dx_grid <- max(dx, sigma / 4)
+  if (dx_grid > dx) {
+    grid_x <- origin[["x"]] + (seq_len(ceiling(extent[["x"]] / dx_grid) + 1) - 1) * dx_grid
+    grid_y <- origin[["y"]] + (seq_len(ceiling(extent[["y"]] / dx_grid) + 1) - 1) * dx_grid
+  } else {
+    grid_x <- pixels_x
+    grid_y <- pixels_y
+  }
+
+  # rasterize, rows of the raster go from the smallest to the largest y, the
+  # kernel of .rasterize has a standard deviation of 2 * blur pixels
   img <- .rasterize(
     xy[, "x"],
     xy[, "y"],
     rep(1, nrow(xy)),
-    origin[["x"]] + (seq_len(size[["x"]]) - 0.5) * dx,
-    origin[["y"]] + (seq_len(size[["y"]]) - 0.5) * dx,
-    dx,
-    sigma / (2 * dx),
+    grid_x,
+    grid_y,
+    dx_grid,
+    sigma / (2 * dx_grid),
     TRUE,
     FALSE
   )
+  if (dx_grid > dx) {
+    img <- interpolateGrid(img, grid_x, grid_y, pixels_x, pixels_y)
+  }
 
   # brightness, the median intensity at the points is displayed with
   # point.intensity
@@ -2789,21 +3000,91 @@ rasterizeSpatialPoints <- function(
     image = img,
     params = list(
       origin = c(x = origin[["x"]], y = origin[["y"]]),
-      dx = dx
+      dx = dx,
+      sigma = sigma
     )
   )
 }
 
-#' rasterMatchesCoords
+#' interpolateGrid
 #'
-#' Check if the pixel space of a rasterized image is the coordinate space of
-#' its spatial points, see \code{rasterizeSpatialPoints}
+#' Bilinear interpolation of a matrix on a regular grid to the pixels of an
+#' image, values outside of the grid are those of its border
 #'
-#' @param params rasterization parameters, NULL for images that are not rasterized
+#' @param img a matrix, rows along y and columns along x
+#' @param grid_x,grid_y the regularly spaced (increasing) coordinates of the
+#' columns and the rows of the matrix
+#' @param x,y the coordinates of the columns and the rows of the interpolated
+#' matrix
 #'
 #' @noRd
-rasterMatchesCoords <- function(params) {
-  is.null(params) || (params$dx == 1 && all(params$origin == 0))
+interpolateGrid <- function(img, grid_x, grid_y, x, y) {
+  weights <- function(grid, at) {
+    n <- length(grid)
+    if (n < 2) {
+      return(list(i = rep(1, length(at)), j = rep(1, length(at)), w = rep(0, length(at))))
+    }
+    u <- (at - grid[1]) / (grid[2] - grid[1]) + 1
+    i <- pmin(pmax(floor(u), 1), n - 1)
+    list(i = i, j = i + 1, w = pmin(pmax(u - i, 0), 1))
+  }
+  wy <- weights(grid_y, y)
+  img <- img[wy$i, , drop = FALSE] * (1 - wy$w) + img[wy$j, , drop = FALSE] * wy$w
+  wx <- weights(grid_x, x)
+  img[, wx$i, drop = FALSE] * rep(1 - wx$w, each = nrow(img)) +
+    img[, wx$j, drop = FALSE] * rep(wx$w, each = nrow(img))
+}
+
+#' rasterImageToCoords
+#'
+#' Move an image from the pixel space of a rasterized image (e.g. an image
+#' warped to the rasterized image of a reference) to the coordinate space of
+#' its spatial points, i.e. a pixel per unit of the coordinates starting at 0.
+#'
+#' @param image a magick image of the size of the rasterized image
+#' @param params rasterization parameters, see \code{rasterizeSpatialPoints}
+#'
+#' @importFrom magick image_resize image_blank image_composite
+#'
+#' @noRd
+rasterImageToCoords <- function(image, params) {
+  info <- getImageInfo(image)
+  width <- max(round(info$width * params$dx), 1)
+  height <- max(round(info$height * params$dx), 1)
+  image <- magick::image_resize(image, paste0(width, "x", height, "!"))
+
+  # the bottom left corner of the image is at the origin of the rasterized
+  # image, hence pad the left and the bottom of the image
+  origin <- round(params$origin)
+  canvas <- magick::image_blank(
+    width + origin[["x"]],
+    height + origin[["y"]],
+    color = "black"
+  )
+  magick::image_composite(
+    canvas,
+    image,
+    offset = paste0("+", origin[["x"]], "+0")
+  )
+}
+
+#' getBlurParameter
+#'
+#' Get the blur of the rasterized image of a spatial dataset from the mapping
+#' parameters, NULL if it is not given
+#'
+#' @param params mapping parameters
+#' @param i the index of the spatial dataset
+#'
+#' @noRd
+getBlurParameter <- function(params, i) {
+  for (type in c("ref", "query")) {
+    value <- params[[paste0("blur_", type, "_image", i)]]
+    if (!is.null(value)) {
+      return(as.numeric(value))
+    }
+  }
+  NULL
 }
 
 #' coordsToRaster
@@ -3272,7 +3553,7 @@ initiateMappings <- function(len_images) {
 #' @param ssim_map_list a list of matrices reporting local coarse and fine ssim maps for each registration
 #' @param alignment_stats_list a list of alignment metrics for each registration
 #' @param spatdata_list a list of Spatial data object of the query images
-#' @param image_list the list of query images
+#' @param img_data shiny reactive values of images, see \code{registerSpatialData}
 #' @param keypoints_list a list of keypoints x,y coordinates for query image
 #' @param centre center image index
 #' @param register_ind query image indices
@@ -3290,7 +3571,7 @@ getManualRegisteration <- function(
   ssim_map_list,
   alignment_stats_list,
   spatdata_list,
-  image_list,
+  img_data,
   keypoints_list,
   centre,
   register_ind,
@@ -3300,7 +3581,9 @@ getManualRegisteration <- function(
 ) {
   # Registration events
   observeEvent(input$register, {
-    # get key points as list
+    # get current images and key points as list
+    image_list <- img_data$rep
+    raster_list <- img_data$raster
     keypoints_list <- shiny::reactiveValuesToList(keypoints_list)
 
     # Manual Registration
@@ -3332,7 +3615,8 @@ getManualRegisteration <- function(
               keypoints_list,
               query_ind = i,
               ref_ind = centre,
-              input = input
+              input = input,
+              raster_list = raster_list
             )
 
             # save transformation mapping
@@ -3434,8 +3718,11 @@ getManualRegisteration <- function(
 #' @param query_ind the index of the query image
 #' @param ref_ind the index of the reference image
 #' @param input input
-#' @param compute_accuracy Should accuracy metrics be computed ? 
+#' @param compute_accuracy Should accuracy metrics be computed ?
 #' @param nthreads The number of threads
+#' @param raster_list the list of rasterization parameters, NULL for images
+#' that are not rasterized. Keypoints of rasterized images are in the
+#' coordinates of the spatial points.
 #'
 #' @noRd
 computeManualPairwiseTransform <- function(
@@ -3445,7 +3732,8 @@ computeManualPairwiseTransform <- function(
   ref_ind,
   input,
   compute_accuracy = TRUE,
-  nthreads = -1
+  nthreads = -1,
+  raster_list = NULL
 ) {
   # determine the number of transformation to map from query to the reference
   indices <- query_ind:ref_ind
@@ -3468,6 +3756,15 @@ computeManualPairwiseTransform <- function(
       keypoints <- keypoints_list[[key_ind]]
       reference_landmark <- as.matrix(keypoints[["ref"]][, c("x", "y")])
       target_landmark <- as.matrix(keypoints[["query"]][, c("x", "y")])
+    }
+
+    # keypoints of rasterized images are in the coordinates of spatial points,
+    # move them to the pixel space of the rasterized images
+    if (!is.null(raster_list[[cur_map[1]]])) {
+      target_landmark <- coordsToRaster(target_landmark, raster_list[[cur_map[1]]])
+    }
+    if (!is.null(raster_list[[cur_map[2]]])) {
+      reference_landmark <- coordsToRaster(reference_landmark, raster_list[[cur_map[2]]])
     }
 
     if (which.max(cur_map) == 1) {
@@ -3704,7 +4001,7 @@ getRcppManualRegistration <- function(
 #' @param ssim_map_list a list of matrices reporting local coarse and fine ssim maps for each registration
 #' @param alignment_stats_list a list of alignment metrics for each registration
 #' @param spatdata_list a list of Spatial data object of the query images
-#' @param image_list the list of query images
+#' @param img_data shiny reactive values of images, see \code{registerSpatialData}
 #' @param channel_names the list of channel names for each image
 #' @param centre center image index
 #' @param register_ind query image indices
@@ -3722,7 +4019,7 @@ getAutomatedRegisteration <- function(
   ssim_map_list,
   alignment_stats_list,
   spatdata_list,
-  image_list,
+  img_data,
   channel_names,
   centre,
   register_ind,
@@ -3734,6 +4031,9 @@ getAutomatedRegisteration <- function(
   observeEvent(input$register, {
     # Automated registration
     if (input$automatictag) {
+
+      # current images (all channels)
+      image_list <- img_data$full
 
       # waiter start
       withProgress(
@@ -4531,7 +4831,8 @@ getNonInteractiveRegistration <- function(
         keypoints_list = mapping_parameters$keypoints,
         query_ind = i,
         ref_ind = centre,
-        input = mapping_parameters
+        input = mapping_parameters,
+        raster_list = raster_list
       )
     }
 
