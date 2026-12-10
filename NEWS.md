@@ -6,16 +6,9 @@
 -   `registerSpatialData` now rasterizes the spatial points (cells, spots) of assays 
     with no images into images before alignment (#309).
 -   The B-spline (SimpleITK) transformation in a registration mapping is now stored as
-    plain Elastix transform parameters instead of `TransformixImageFilter` pointers (#310).
--   The SimpleITK B-spline registration is no longer computed twice. The transformation for
-    points (moving to fixed image) is now the inverse of the image transformation, instead of
-    a second image registration. The B-spline is sampled as a displacement field which is 
-    inverted with ITK (`InvertDisplacementFieldImageFilter`) and applied to the points in R. 
-    It is consistent with the transformation used to warp the image and accurate to a small 
-    fraction of a pixel. The inverse is large (about 13 MB) so it is not stored in the mapping, 
-    which keeps only the parameters of the B-spline (a few KB). It is built from these 
-    when points are mapped, which takes about a second. A warning is given if the 
-    transformation folds and cannot be inverted.
+    plain Elastix transform parameters instead of `TransformixImageFilter` pointers. 
+    Mapping for observations are defined using `SimpleITK::InvertDisplacementFieldImageFilter` (#311).
+
 
 # VoltRon 0.3.2
 
