@@ -2944,9 +2944,10 @@ convertToSitkImage <- function(img){
 # reference image in the units of the fit. Coordinates of the fit are (row,
 # column) = (y, x), with y going down the image as in the pixel space of the
 # reference image. The transformation maps the coarsely aligned query image
-# (source) to the reference image (target). Points are moved from the source
-# to the target with `RSTalign::transform_points`, images are warped with the
-# map from the target to the source, which is the map fitted by LDDMM.
+# (source) to the reference image (target). It only moves points, with
+# `RSTalign::transform_points`. Images are not warped with it: they only get
+# the coarse mapping, and the aligned image of the fine registration is the
+# deformed source of the fit, `RSTalign::lddmm()$AI`.
 
 #' .is_lddmm_transform
 #'
@@ -2990,106 +2991,6 @@ applyLDDMMMapping <- function(coords, mapping){
     ) / mapping$unit
   }
   unname(xy)
-}
-
-#' .lddmm_backward
-#'
-#' The map fitted by LDDMM, from the target (reference) to the source
-#' (coarsely aligned query): the inverse of the affine, then the velocity
-#' field integrated backwards in time with one Euler step per time step. This
-#' is the map the engine of STalign uses to deform the source image, and the
-#' inverse of \code{RSTalign::transform_points}. Velocities are interpolated
-#' bilinearly, zero outside of their grid.
-#'
-#' @param mapping the LDDMM transformation, a \code{VoltRonLDDMMTransform}
-#' @param y,x the rows and columns of the points, in the units of the fit
-#'
-#' @return a matrix of the rows (y) and columns (x) of the points in the source
-#'
-#' @noRd
-.lddmm_backward <- function(mapping, y, x){
-  v <- mapping$v
-  gy <- mapping$xv[[1]]
-  gx <- mapping$xv[[2]]
-  ny <- length(gy)
-  nx <- length(gx)
-  nt <- dim(v)[1]
-
-  # inverse of the affine, then the velocity field backwards in time
-  Ai <- solve(mapping$A)
-  sy <- Ai[1, 1] * y + Ai[1, 2] * x + Ai[1, 3]
-  sx <- Ai[2, 1] * y + Ai[2, 2] * x + Ai[2, 3]
-  for(t in rev(seq_len(nt))){
-
-    # velocity of time step t at the points, zero outside of the grid
-    vty <- v[t, , , 1]
-    vtx <- v[t, , , 2]
-    fy <- (sy - gy[1]) / (gy[2] - gy[1])
-    fx <- (sx - gx[1]) / (gx[2] - gx[1])
-    y0 <- floor(fy)
-    x0 <- floor(fx)
-    fy <- fy - y0
-    fx <- fx - x0
-    vy <- vx <- numeric(length(sy))
-    for(dy in 0:1){
-      for(dx in 0:1){
-        ok <- which(y0 + dy >= 0 & y0 + dy < ny & x0 + dx >= 0 & x0 + dx < nx)
-        w <- (if(dy) fy[ok] else 1 - fy[ok]) * (if(dx) fx[ok] else 1 - fx[ok])
-        corner <- y0[ok] + dy + (x0[ok] + dx) * ny + 1
-        vy[ok] <- vy[ok] + w * vty[corner]
-        vx[ok] <- vx[ok] + w * vtx[corner]
-      }
-    }
-    sy <- sy - vy / nt
-    sx <- sx - vx / nt
-  }
-  cbind(y = sy, x = sx)
-}
-
-#' warpLDDMMImage
-#'
-#' Warp a coarsely aligned query image (of the size of the reference image)
-#' with an LDDMM transformation. Each pixel of the reference takes the
-#' bilinearly interpolated value of the query image at its position in the
-#' query image, the border pixels of the query image outside of it.
-#'
-#' @param query_image a magick image
-#' @param mapping the LDDMM transformation, a \code{VoltRonLDDMMTransform}
-#'
-#' @return a magick image
-#'
-#' @importFrom magick image_data image_read
-#'
-#' @noRd
-warpLDDMMImage <- function(query_image, mapping){
-  channels <- if(magick::image_info(query_image)$colorspace == "Gray") "gray" else "rgb"
-  img <- magick::image_data(query_image, channels = channels)
-  width <- dim(img)[2]
-  height <- dim(img)[3]
-
-  # positions of the pixels in the query image (x fastest, as in the bitmap)
-  px <- rep(seq_len(width) - 1, times = height)
-  py <- rep(seq_len(height) - 1, each = width)
-  src <- .lddmm_backward(mapping, py * mapping$unit, px * mapping$unit) /
-    mapping$unit
-
-  # bilinear interpolation, with the border pixels outside of the image
-  fx <- pmin(pmax(src[, "x"], 0), width - 1)
-  fy <- pmin(pmax(src[, "y"], 0), height - 1)
-  x0 <- pmin(floor(fx), width - 2)
-  y0 <- pmin(floor(fy), height - 2)
-  wx <- fx - x0
-  wy <- fy - y0
-  corner <- x0 + y0 * width + 1
-  for(k in seq_len(dim(img)[1])){
-    channel <- as.integer(img[k, , ])
-    value <- channel[corner] * (1 - wx) * (1 - wy) +
-      channel[corner + 1] * wx * (1 - wy) +
-      channel[corner + width] * (1 - wx) * wy +
-      channel[corner + width + 1] * wx * wy
-    img[k, , ] <- as.raw(round(value))
-  }
-  magick::image_read(img)
 }
 
 ####  
@@ -3790,7 +3691,7 @@ warpImage <- function(ref_image, query_image, mapping) {
     } else if(.is_lddmm_transform(mapping[[1]][[2]])){
       mapping_new[[1]] <- list(mapping[[1]][[1]], NULL)
 
-      # warp image in OpenCV, then with LDDMM
+      # warp image in OpenCV with the coarse mapping only, LDDMM only moves points
       query_image <- warpRcppImage(
         ref_image = ref_image,
         query_image = query_image,
@@ -3800,8 +3701,6 @@ warpImage <- function(ref_image, query_image, mapping) {
         width2 = dim(query_image)[2],
         height2 = dim(query_image)[3]
       )
-      query_image <- warpLDDMMImage(magick::image_read(query_image),
-                                    mapping[[1]][[2]])
     } else {
       # warp image in OpenCV
       query_image <- warpRcppImage(
@@ -5117,12 +5016,12 @@ getSimpleITKAutomatedRegistration <- function(
 #' .fineRegistrationResult
 #'
 #' The result of a fine (non-rigid) registration: the accuracy of the aligned
-#' image (warped by the coarse and the fine transformation), next to that of the
+#' image, next to that of the
 #' coarse alignment, and the fine transformation
 #'
 #' @param prep the prepared images, see \code{.prepareFineRegistration}
 #' @param aligned_image the aligned query image
-#' @param aligned_mask the overlap mask, warped as the aligned query image
+#' @param aligned_mask the overlap mask of the aligned query image
 #' @param transformation the fine transformation, stored in the mapping
 #' @param compute_accuracy Should accuracy metrics be computed ?
 #'
@@ -5180,6 +5079,11 @@ getSimpleITKAutomatedRegistration <- function(
 #' should have bright tissue on a dark background, use the negate options
 #' otherwise. The other arguments are those of
 #' \code{getSimpleITKAutomatedRegistration}.
+#'
+#' LDDMM only moves points. The aligned image that is returned is the deformed
+#' source of \code{RSTalign::lddmm}: grayscale, computed on the working grid and
+#' sized up to the reference image, and the overlap mask is that of the coarse
+#' alignment. Images of a registered object only get the coarse mapping.
 #'
 #' @param lddmm_params a list of arguments of \code{RSTalign::lddmm} (e.g.
 #' \code{niter}, \code{a}, \code{sigmaM}), in the units of the working grid,
@@ -5259,11 +5163,22 @@ getLDDMMAutomatedRegistration <- function(
     class = "VoltRonLDDMMTransform"
   )
 
-  # return
+  # the aligned image is the deformed source of the fit, on the working grid,
+  # sized up to the reference image. It is only shown and scored, no image is
+  # warped by LDDMM
+  aligned_image <- magick::image_read(
+    as.raster(matrix(pmin(pmax(fit$AI, 0), 1), nrow = height, ncol = width))
+  )
+  aligned_image <- magick::image_resize(
+    aligned_image,
+    magick::geometry_size_pixels(ref_info$width, ref_info$height,
+                                 preserve_aspect = FALSE))
+
+  # return, the overlap mask is the one of the coarse alignment
   .fineRegistrationResult(
     prep = prep,
-    aligned_image = warpLDDMMImage(prep$query_image, transformation),
-    aligned_mask = warpLDDMMImage(prep$mask_img, transformation),
+    aligned_image = aligned_image,
+    aligned_mask = prep$mask_img,
     transformation = transformation,
     compute_accuracy = compute_accuracy
   )

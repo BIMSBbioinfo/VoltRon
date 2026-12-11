@@ -374,7 +374,7 @@ test_that("simpleitk transformations are plain, serialisable and not modified", 
   expect_error(warpSimpleITKImage(magick::image_blank(8, 8, "black"), "not parameters"))
 })
 
-test_that("lddmm transformations warp images as the engine and invert the points", {
+test_that("lddmm transformations move points, and images only get the coarse mapping", {
 
   # check RSTalign installed
   skip_if_not_installed("RSTalign")
@@ -393,25 +393,32 @@ test_that("lddmm transformations warp images as the engine and invert the points
   expect_true(VoltRon:::.is_lddmm_transform(transformation))
   expect_lt(as.numeric(object.size(transformation)), 1e6)
 
-  # the warped image is the deformed source of the engine, up to 8 bit rounding
-  img <- magick::image_read(array(as.raw(round(t(I) * 255)), c(1, length(x), length(y))))
-  warped <- VoltRon:::warpLDDMMImage(img, transformation)
-  warped <- as.integer(magick::image_data(warped, channels = "gray"))[, , 1]
-  expect_lte(max(abs(warped - fit$AI * 255)), 1.5)
-  expect_gt(max(abs(warped - I * 255)), 10)
-
-  # points mapped from the reference to the query and back return to the start
+  # points are moved as the engine moves them, in units of pixels of the working grid
   pts <- cbind(x = c(10, 30, 60, 45), y = c(15, 30, 40, 5))
-  back <- VoltRon:::.lddmm_backward(transformation, pts[, "y"] * unit, pts[, "x"] * unit) / unit
-  forward <- VoltRon:::applyLDDMMMapping(back[, c("x", "y")], transformation)
-  expect_gt(max(abs(back[, c("x", "y")] - pts)), 0.5)
-  expect_equal(forward, unname(pts), tolerance = 1e-6)
+  moved <- VoltRon:::applyLDDMMMapping(pts, transformation)
+  expect_equal(moved, unname(RSTalign::transform_points(pts * unit, fit) / unit))
+  expect_gt(max(abs(moved - pts)), 0.1)
+
+  # the centre of the first blob of the source moves towards that of the target
+  centre_source <- cbind(x = 1000 / unit, y = 800 / unit)
+  centre_target <- cbind(x = 900 / unit, y = 900 / unit)
+  centre_moved <- VoltRon:::applyLDDMMMapping(centre_source, transformation)
+  expect_lt(sqrt(sum((centre_moved - centre_target)^2)),
+            sqrt(sum((centre_source - centre_target)^2)))
 
   # in a mapping, after the homography (the identity here), missing values stay missing
-  expect_equal(VoltRon:::applyMapping(back[, c("x", "y")], list(list(diag(3), transformation))),
-               unname(pts), tolerance = 1e-6, ignore_attr = TRUE)
+  expect_equal(VoltRon:::applyMapping(pts, list(list(diag(3), transformation))),
+               moved, ignore_attr = TRUE)
   expect_equal(is.na(VoltRon:::applyLDDMMMapping(cbind(c(NA, 10), c(5, 20)), transformation)),
                cbind(c(TRUE, FALSE), c(FALSE, FALSE)))
+
+  # images are not warped by LDDMM, they only get the coarse mapping
+  set.seed(1)
+  img <- magick::image_read(array(as.raw(sample(0:255, 3 * 80 * 60, replace = TRUE)),
+                                  c(3, 80, 60)))
+  coarse <- VoltRon::warpImage(img, img, list(list(diag(3), NULL)))
+  fine <- VoltRon::warpImage(img, img, list(list(diag(3), transformation)))
+  expect_equal(as.integer(magick::image_data(fine)), as.integer(magick::image_data(coarse)))
 })
 
 test_that("registeration non-rigid lddmm", {
