@@ -373,3 +373,102 @@ test_that("simpleitk transformations are plain, serialisable and not modified", 
   expect_false(file.exists("FALSE"))
   expect_error(warpSimpleITKImage(magick::image_blank(8, 8, "black"), "not parameters"))
 })
+
+test_that("lddmm transformations warp images as the engine and invert the points", {
+
+  # check RSTalign installed
+  skip_if_not_installed("RSTalign")
+
+  # two blobs, both moved, on a grid of 30 units per pixel (as the working grid
+  # of the registration), the pixel centres are at 0, 30, 60, ...
+  unit <- 30
+  y <- (0:59) * unit
+  x <- (0:79) * unit
+  blob <- function(cy, cx, w) outer(y, x, function(Y, X) exp(-((Y - cy)^2 + (X - cx)^2) / (2 * w^2)))
+  I <- blob(800, 1000, 250) + 0.6 * blob(1100, 1700, 150)
+  J <- blob(900, 900, 250) + 0.6 * blob(1050, 1800, 150)
+  fit <- RSTalign::lddmm(list(y, x), I, list(y, x), J, niter = 200)
+  transformation <- structure(list(A = fit$A, v = fit$v, xv = fit$xv, unit = unit),
+                              class = "VoltRonLDDMMTransform")
+  expect_true(VoltRon:::.is_lddmm_transform(transformation))
+  expect_lt(as.numeric(object.size(transformation)), 1e6)
+
+  # the warped image is the deformed source of the engine, up to 8 bit rounding
+  img <- magick::image_read(array(as.raw(round(t(I) * 255)), c(1, length(x), length(y))))
+  warped <- VoltRon:::warpLDDMMImage(img, transformation)
+  warped <- as.integer(magick::image_data(warped, channels = "gray"))[, , 1]
+  expect_lte(max(abs(warped - fit$AI * 255)), 1.5)
+  expect_gt(max(abs(warped - I * 255)), 10)
+
+  # points mapped from the reference to the query and back return to the start
+  pts <- cbind(x = c(10, 30, 60, 45), y = c(15, 30, 40, 5))
+  back <- VoltRon:::.lddmm_backward(transformation, pts[, "y"] * unit, pts[, "x"] * unit) / unit
+  forward <- VoltRon:::applyLDDMMMapping(back[, c("x", "y")], transformation)
+  expect_gt(max(abs(back[, c("x", "y")] - pts)), 0.5)
+  expect_equal(forward, unname(pts), tolerance = 1e-6)
+
+  # in a mapping, after the homography (the identity here), missing values stay missing
+  expect_equal(VoltRon:::applyMapping(back[, c("x", "y")], list(list(diag(3), transformation))),
+               unname(pts), tolerance = 1e-6, ignore_attr = TRUE)
+  expect_equal(is.na(VoltRon:::applyLDDMMMapping(cbind(c(NA, 10), c(5, 20)), transformation)),
+               cbind(c(TRUE, FALSE), c(FALSE, FALSE)))
+})
+
+test_that("registeration non-rigid lddmm", {
+
+  # get data
+  data("xenium_data")
+
+  # check RSTalign installed
+  skip_if_not_installed("RSTalign")
+
+  # lddmm, few iterations on a small working grid
+  mapping_parameters_nonrigid$nonrigid <- "LDDMM (RSTalign)"
+  mapping_parameters_nonrigid$lddmm <- list(niter = 50, max_size = 100)
+  tmp <- registerSpatialData(reference_spatdata = xenium_data,
+                             query_spatdata = xenium_data,
+                             mapping_parameters = mapping_parameters_nonrigid,
+                             interactive = FALSE)
+
+  # return
+  expect_equal(1,1L)
+})
+
+test_that("registeration with rasterization non-rigid lddmm", {
+
+  # get data
+  data("xenium_data")
+  xenium_data_imageless <- remove_image(xenium_data)
+
+  # check RSTalign installed
+  skip_if_not_installed("RSTalign")
+
+  # the query is the reference with its cells moved by a smooth deformation
+  coords <- vrCoordinates(xenium_data_imageless)[, c("x", "y")]
+  len <- max(apply(coords, 2, function(z) diff(range(z))))
+  deformed <- vrCoordinates(xenium_data_imageless)
+  deformed[, "x"] <- coords[, "x"] + 0.04 * len * sin(2 * pi * (coords[, "y"] - min(coords[, "y"])) / len)
+  deformed[, "y"] <- coords[, "y"] + 0.04 * len * sin(2 * pi * (coords[, "x"] - min(coords[, "x"])) / len)
+  query <- xenium_data_imageless
+  vrCoordinates(query) <- deformed
+
+  # the landmarks are of the same dataset, so the coarse alignment is about the
+  # identity and the deformation is recovered by lddmm
+  mapping_parameters_landmarks$Method <- "Homography + Non-Rigid"
+  mapping_parameters_landmarks$nonrigid <- "LDDMM (RSTalign)"
+  mapping_parameters_landmarks$lddmm <- list(niter = 1000, max_size = 150)
+  reg <- registerSpatialData(reference_spatdata = xenium_data_imageless,
+                             query_spatdata = query,
+                             mapping_parameters = mapping_parameters_landmarks,
+                             interactive = FALSE)
+  registered <- vrCoordinates(reg$registered_spat[[2]])[rownames(coords), c("x", "y")]
+  error_before <- median(sqrt(rowSums((deformed[, c("x", "y")] - coords)^2)))
+  error_after <- median(sqrt(rowSums((registered - coords)^2)))
+  expect_lt(error_after, error_before / 5)
+
+  # image as reference, rasterized points as query
+  tmp <- registerSpatialData(reference_spatdata = xenium_data,
+                             query_spatdata = query,
+                             mapping_parameters = mapping_parameters_landmarks,
+                             interactive = FALSE)
+})
