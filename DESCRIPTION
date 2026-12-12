@@ -100,14 +100,16 @@ Suggests:
     anndataR,
     anndata,
     SimpleITK,
-    harmony
+    harmony,
+    RSTalign
 Remotes:
     stla/RCDT,
     BIMSBbioinfo/VoltRonStore,
     bnprks/BPCells/r@v0.3.0,
     BIMSBbioinfo/VoltRon,
     BIMSBbioinfo/HDF5DataFrame,
-    BIMSBbioinfo/ZarrDataFrame
+    BIMSBbioinfo/ZarrDataFrame,
+    BIMSBbioinfo/RSTalign
 Config/testthat/edition: 3
 LazyData: true
 LazyDataCompression: gzip

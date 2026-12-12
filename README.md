@@ -32,7 +32,7 @@
         <strong> Non-rigid Image Registration </strong> is performed using both B-Spline (SimpleITK) and Thin-plate-spline (TPS, OpenCV) interpolation methods.
       </li>
       <li style="padding-bottom: 10px">
-        <strong> Image-free Alignment </strong> is performed for spatial datasets that are missing their images, i.e. when either or both datasets only have points (cells, spots etc). VoltRon rasterizes observations into images, and follows a semi-automated coarse-to-fine alignment approach: a manual landmark-guided coarse alignment followed by a fine alignment with B-spline (SimpleITK) or thin plate spline (TPS, OpenCV) interpolation.
+        <strong> Image-free Alignment </strong> is performed for spatial datasets that are missing their images, i.e. when either or both datasets only have points (cells, spots etc). VoltRon rasterizes observations into images, and follows a semi-automated coarse-to-fine alignment approach: a manual landmark-guided coarse alignment followed by a fine alignment with B-spline (SimpleITK) or thin plate spline (TPS, OpenCV) interpolation, or with LDDMM (RSTalign, experimental).
       </li>
     </ul>  
     </li>
