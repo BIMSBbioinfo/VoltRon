@@ -1297,6 +1297,39 @@ neighboring cells. This simplifies rasterised images of point clouds</p>
 <p><img width="92%" height="92%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/registration_MERFISH.png" class="center"></p>
 <p><br></p>
 </div>
+<div id="lddmm-alignment-stalign" class="section level3">
+<h3>LDDMM Alignment (STalign)</h3>
+<p><span style="color:#b30000"><strong>Experimental.</strong></span> As
+an alternative to B-spline, VoltRon can conduct the fine alignment with
+<strong>LDDMM</strong> (Large Deformation Diffeomorphic Metric Mapping),
+the method of <a
+href="https://github.com/JEFworks-Lab/STalign">STalign</a> (<a
+href="https://doi.org/10.1038/s41467-023-43915-7">Clifton et al., Nature
+Communications, 2023</a>). LDDMM estimates a smooth and invertible
+deformation between the coarsely aligned query and the reference, which
+makes it suitable for tissue sections that are locally distorted or only
+partially overlap. VoltRon uses the LDDMM engine of STalign through the
+<a href="https://github.com/BIMSBbioinfo/RSTalign">RSTalign</a> package,
+which is only required for this option:</p>
+<pre class="r watch-out"><code>if (!require(&quot;devtools&quot;, quietly = TRUE))
+    install.packages(&quot;devtools&quot;)
+devtools::install_github(&quot;BIMSBbioinfo/RSTalign&quot;)</code></pre>
+<p>Since neither section has an image, the alignment in this use case
+only moves cells, which is what LDDMM does. We again register the second
+section (query) onto the first (reference) with the
+<strong>registerSpatialData</strong> function, but select the “Affine +
+Non-Rigid” and “LDDMM (RSTalign)” options in the app. The
+landmark-guided coarse alignment and the <strong>Blur</strong> of each
+section are set exactly as before, and the cells of the second section
+are moved by the coarse alignment followed by the LDDMM deformation.</p>
+<pre class="r watch-out"><code>library(RSTalign)
+merfish_reg &lt;- registerSpatialData(reference_spatdata = vr_mf1, query_spatdata = vr_mf2)</code></pre>
+<p>Two points to keep in mind that <strong>LDDMM only moves
+points.</strong> Coordinates of cells (and segments, if imported) are
+moved with the full (coarse + LDDMM) deformation. If a section had an
+image, the image would be warped with the coarse alignment only.</p>
+<p><br></p>
+</div>
 </div>
 
 

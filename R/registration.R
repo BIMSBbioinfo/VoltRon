@@ -2106,7 +2106,8 @@ transferParameterInput <- function(params, image_list) {
               "Non-Rigid")
 
 .NONRIGID_METHODS <- c("TPS (OpenCV)",
-                       "BSpline (SimpleITK)")
+                       "BSpline (SimpleITK)",
+                       "LDDMM (RSTalign)")
 
 .ALIGNMENT_ACCURACY_METRICS <- c(
   "SSIM",
@@ -2147,7 +2148,10 @@ param_nonrigid_method <- function() {
     paste0("  Defaults to \\code{\"", .NONRIGID_METHODS[1], "\"}."),
     "  \\code{\"BSpline (SimpleITK)\"} requires the \\pkg{SimpleITK} package",
     "  built with the Elastix module; see the package README for binaries, ",
-    "  or instructions for installation.")
+    "  or instructions for installation.",
+    "  \\code{\"LDDMM (RSTalign)\"} (experimental) requires the \\pkg{RSTalign}",
+    "  package, its parameters can be given as a list in",
+    "  \\code{mapping_parameters$lddmm}.")
 }
 
 ####
@@ -2930,6 +2934,65 @@ convertToSitkImage <- function(img){
   inherits(x, "VoltRonSimpleITKTransform")
 }
 
+####
+# LDDMM Transformations ####
+####
+
+# The LDDMM transformation (see `getLDDMMAutomatedRegistration`) is stored in
+# the mapping as the affine `A`, the velocity field `v` and its grid `xv` of
+# the fit of `RSTalign::lddmm`, and `unit`, the size of a pixel of the
+# reference image in the units of the fit. Coordinates of the fit are (row,
+# column) = (y, x), with y going down the image as in the pixel space of the
+# reference image. The transformation maps the coarsely aligned query image
+# (source) to the reference image (target). It only moves points, with
+# `RSTalign::transform_points`. Images are not warped with it: they only get
+# the coarse mapping, and the aligned image of the fine registration is the
+# deformed source of the fit, `RSTalign::lddmm()$AI`.
+
+#' .is_lddmm_transform
+#'
+#' Is the non-rigid part of a mapping an LDDMM transformation ?
+#'
+#' @noRd
+.is_lddmm_transform <- function(x){
+  inherits(x, "VoltRonLDDMMTransform")
+}
+
+#' applyLDDMMMapping
+#'
+#' Move points from the coarsely aligned query image to the reference image
+#' with an LDDMM transformation
+#'
+#' @param coords a matrix with x and y columns, pixels of the reference image
+#' @param mapping the LDDMM transformation, a \code{VoltRonLDDMMTransform}
+#'
+#' @return a matrix of the new x and y coordinates
+#'
+#' @noRd
+applyLDDMMMapping <- function(coords, mapping){
+
+  # check RSTalign
+  if (!requireNamespace('RSTalign', quietly = TRUE)) {
+    stop("Please install RSTalign package!: ",
+         "remotes::install_github('BIMSBbioinfo/RSTalign')")
+  }
+
+  coords <- as.matrix(coords)
+  if(ncol(coords) != 2)
+    stop("Points should have two coordinates, x and y")
+  xy <- cbind(x = as.numeric(coords[, 1]), y = as.numeric(coords[, 2]))
+
+  # only finite points are moved, the rest stay as they are
+  finite <- is.finite(xy[, 1]) & is.finite(xy[, 2])
+  if(any(finite)){
+    xy[finite, ] <- RSTalign::transform_points(
+      xy[finite, , drop = FALSE] * mapping$unit,
+      unclass(mapping)
+    ) / mapping$unit
+  }
+  unname(xy)
+}
+
 ####  
 # Managing Points ####
 ####
@@ -3356,9 +3419,13 @@ applyMapping <- function(coords, mapping){
       } else {
         # mappings made before the inverse was built when needed, which
         # store the Elastix parameters of an inverse B-spline transformation
-        coords <- applySimpleITKMapping(coords, transformation[["points"]], 
+        coords <- applySimpleITKMapping(coords, transformation[["points"]],
                                         nthreads)
       }
+    } else if(.is_lddmm_transform(mapping[[1]][[2]])){
+      mapping_new[[1]] <- list(mapping[[1]][[1]], NULL)
+      coords <- applyRcppMapping(coords, mapping_new, nthreads)
+      coords <- applyLDDMMMapping(coords, mapping[[1]][[2]])
     } else {
       coords <- applyRcppMapping(coords, mapping, nthreads)
     }
@@ -3618,9 +3685,22 @@ warpImage <- function(ref_image, query_image, mapping) {
           query_image <- warpSimpleITKImage(
             query_image = query_image,
             mapping = mapping[[1]][[2]][["image"]]
-          ) 
+          )
         }
       }
+    } else if(.is_lddmm_transform(mapping[[1]][[2]])){
+      mapping_new[[1]] <- list(mapping[[1]][[1]], NULL)
+
+      # warp image in OpenCV with the coarse mapping only, LDDMM only moves points
+      query_image <- warpRcppImage(
+        ref_image = ref_image,
+        query_image = query_image,
+        mapping = mapping_new,
+        width1 = dim(ref_image)[2],
+        height1 = dim(ref_image)[3],
+        width2 = dim(query_image)[2],
+        height2 = dim(query_image)[3]
+      )
     } else {
       # warp image in OpenCV
       query_image <- warpRcppImage(
@@ -3989,20 +4069,16 @@ computeManualPairwiseTransform <- function(
         "Yes",
       method = input$Method,
       nonrigid = nonrigid,
-      compute_accuracy = !grepl("SimpleITK", nonrigid) & compute_accuracy,
+      compute_accuracy = !.is_fine_nonrigid(nonrigid) & compute_accuracy,
       nthreads = nthreads
     )
-    
-    # run SimpleITK as fine registration
-    if(grepl("SimpleITK", nonrigid) && 
+
+    # run SimpleITK or LDDMM as fine registration
+    if(.is_fine_nonrigid(nonrigid) &&
        grepl("Non-Rigid", input$Method)){
-      if (!requireNamespace('SimpleITK')) {
-        stop("Please install SimpleITK package!: ", 
-             "remotes::install_github('BIMSBbioinfo/SimpleITKRInstaller')", 
-             ", this is gonna take a while :)")
-      }
-      
-      tfx <- getSimpleITKAutomatedRegistration(
+      tfx <- getFineAutomatedRegistration(
+        nonrigid = nonrigid,
+        lddmm_params = input$lddmm,
         ref_image = ref_image,
         query_image = query_image,
         invert_query = input[[paste0(
@@ -4466,7 +4542,7 @@ computeAutomatedPairwiseTransform <- function(
       matcher = input$Matcher,
       method = input$Method,
       nonrigid = nonrigid,
-      compute_accuracy = !grepl("SimpleITK", nonrigid) & compute_accuracy, 
+      compute_accuracy = !.is_fine_nonrigid(nonrigid) & compute_accuracy,
       nthreads = nthreads
     )
     
@@ -4487,16 +4563,12 @@ computeAutomatedPairwiseTransform <- function(
       reg[[1]][[2]][[2]] <- reg[[1]][[2]][[2]] * (1 / ref_scale)
     }
 
-    # run SimpleITK as fine registration
-    if(grepl("SimpleITK", nonrigid) && 
+    # run SimpleITK or LDDMM as fine registration
+    if(.is_fine_nonrigid(nonrigid) &&
        grepl("Non-Rigid", input$Method)){
-      if (!requireNamespace('SimpleITK')) {
-        stop("Please install SimpleITK package!: ", 
-             "remotes::install_github('BIMSBbioinfo/SimpleITKRInstaller')", 
-             ", this is gonna take a while :)")
-      }
-
-      tfx <- getSimpleITKAutomatedRegistration(
+      tfx <- getFineAutomatedRegistration(
+        nonrigid = nonrigid,
+        lddmm_params = input$lddmm,
         ref_image = ref_image,
         query_image = query_image,
         invert_query = input[[paste0(
@@ -4769,66 +4841,28 @@ getSimpleITKAutomatedRegistration <- function(
 ){
   # check SimpleITK
   if (!requireNamespace('SimpleITK')) {
-    stop("Please install SimpleITK package!: ", 
-         "remotes::install_github('BIMSBbioinfo/SimpleITKRInstaller')", 
+    stop("Please install SimpleITK package!: ",
+         "remotes::install_github('BIMSBbioinfo/SimpleITKRInstaller')",
          ", this is gonna take a while :)")
   }
-  
-  # initial mapping
-  ref_image <- rotateImage(ref_image, as.numeric(rotate_ref))
-  if (flipflop_ref == "Flip") {
-    ref_image <- flipImage(ref_image)
-  } else if (flipflop_ref == "Flop") {
-    ref_image <- flopImage(ref_image)
-  }
-  if(invert_ref)
-    ref_image <- negateImage(ref_image)
-    # ref_image <- magick::image_negate(ref_image)
-  if (inherits(ref_image, "ImageArray")) {
-    ref_image <- DelayedArray::realize(ref_image)
-    ref_image <- array(as.raw(ref_image), dim = dim(ref_image))
-    ref_image <- magick::image_read(ref_image)
-  }
-  query_image <- rotateImage(query_image, as.numeric(rotate_query))
-  if (flipflop_query == "Flip") {
-    query_image <- flipImage(query_image)
-  } else if (flipflop_query == "Flop") {
-    query_image <- flopImage(query_image)
-  }
-  if(invert_query)
-    query_image <- negateImage(query_image)
-  
-  # generate coarse mapped mask by warping
-  ref_info <- getImageInfo(ref_image)
-  query_info <- getImageInfo(query_image)
-  mask <- generateOverlapMask(c(ref_info$width, ref_info$height),
-                              initial_mapping[[1]][[1]],
-                              c(query_info$width, query_info$height))
-  mask_img <- magick::image_read(as.raster(t(mask) / 255))   
-  
-  # warp image
-  query_image <- warpImage(ref_image = ref_image,
-                           query_image = query_image,
-                           mapping = initial_mapping)
-  
-  # compute pre accuracy
-  if(compute_accuracy){
-    results_pre <- getAlignmentAccuracy(
-      magick::image_convert(ref_image, 
-                            colorspace = "gray"), 
-      magick::image_convert(query_image, 
-                            colorspace = "gray"), 
-      mask_img,
-      "Coarse")
-    results_pre[[1]] <- .collapse_xy(results_pre[[1]])
-    
-    # check SSIM maps
-    coarse_ssim_map <- if (!is.null(results_pre[[2]])) .check_ssim_map(results_pre[[2]]) else NA  
-  } else {
-    results_pre <- list(NULL, NULL, NULL)
-    coarse_ssim_map <- NA
-  }
-  
+
+  # images after the coarse alignment
+  prep <- .prepareFineRegistration(
+    ref_image = ref_image,
+    query_image = query_image,
+    invert_query = invert_query,
+    invert_ref = invert_ref,
+    flipflop_query = flipflop_query,
+    flipflop_ref = flipflop_ref,
+    rotate_query = rotate_query,
+    rotate_ref = rotate_ref,
+    initial_mapping = initial_mapping,
+    compute_accuracy = compute_accuracy
+  )
+  ref_image <- prep$ref_image
+  query_image <- prep$query_image
+  mask <- prep$mask
+
   # multi threading
   if(nthreads >= 1){
     SimpleITK:::ProcessObject_SetGlobalDefaultNumberOfThreads(
@@ -4883,40 +4917,301 @@ getSimpleITKAutomatedRegistration <- function(
 
   # aligned image
   aligned_image <- .sitk_to_magick(sitk_img)
-  
+
+  # return
+  .fineRegistrationResult(
+    prep = prep,
+    aligned_image = aligned_image,
+    aligned_mask = aligned_mask,
+    transformation = structure(
+      list(image = params_image),
+      class = "VoltRonSimpleITKTransform"
+    ),
+    compute_accuracy = compute_accuracy
+  )
+}
+
+#' .prepareFineRegistration
+#'
+#' Prepare the images of a fine (non-rigid) registration that follows a coarse
+#' one: both images are rotated, flipped/flopped and negated, the query image
+#' is warped with the coarse mapping, and the overlap mask and the accuracy of
+#' the coarse alignment are computed
+#'
+#' @noRd
+.prepareFineRegistration <- function(
+    ref_image,
+    query_image,
+    invert_query = FALSE,
+    invert_ref = FALSE,
+    flipflop_query = "None",
+    flipflop_ref = "None",
+    rotate_query = "0",
+    rotate_ref = "0",
+    initial_mapping = NULL,
+    compute_accuracy = TRUE
+){
+  # initial mapping
+  ref_image <- rotateImage(ref_image, as.numeric(rotate_ref))
+  if (flipflop_ref == "Flip") {
+    ref_image <- flipImage(ref_image)
+  } else if (flipflop_ref == "Flop") {
+    ref_image <- flopImage(ref_image)
+  }
+  if(invert_ref)
+    ref_image <- negateImage(ref_image)
+  if (inherits(ref_image, "ImageArray")) {
+    ref_image <- DelayedArray::realize(ref_image)
+    ref_image <- array(as.raw(ref_image), dim = dim(ref_image))
+    ref_image <- magick::image_read(ref_image)
+  }
+  query_image <- rotateImage(query_image, as.numeric(rotate_query))
+  if (flipflop_query == "Flip") {
+    query_image <- flipImage(query_image)
+  } else if (flipflop_query == "Flop") {
+    query_image <- flopImage(query_image)
+  }
+  if(invert_query)
+    query_image <- negateImage(query_image)
+
+  # generate coarse mapped mask by warping
+  ref_info <- getImageInfo(ref_image)
+  query_info <- getImageInfo(query_image)
+  mask <- generateOverlapMask(c(ref_info$width, ref_info$height),
+                              initial_mapping[[1]][[1]],
+                              c(query_info$width, query_info$height))
+  mask_img <- magick::image_read(as.raster(t(mask) / 255))
+
+  # warp image
+  query_image <- warpImage(ref_image = ref_image,
+                           query_image = query_image,
+                           mapping = initial_mapping)
+
+  # compute pre accuracy
+  if(compute_accuracy){
+    results_pre <- getAlignmentAccuracy(
+      magick::image_convert(ref_image,
+                            colorspace = "gray"),
+      magick::image_convert(query_image,
+                            colorspace = "gray"),
+      mask_img,
+      "Coarse")
+    results_pre[[1]] <- .collapse_xy(results_pre[[1]])
+
+    # check SSIM maps
+    coarse_ssim_map <- if (!is.null(results_pre[[2]])) .check_ssim_map(results_pre[[2]]) else NA
+  } else {
+    results_pre <- list(NULL, NULL, NULL)
+    coarse_ssim_map <- NA
+  }
+
+  list(ref_image = ref_image,
+       query_image = query_image,
+       mask = mask,
+       mask_img = mask_img,
+       pre_alignment_metrics = results_pre[[1]],
+       coarse_ssim_map = coarse_ssim_map)
+}
+
+#' .fineRegistrationResult
+#'
+#' The result of a fine (non-rigid) registration: the accuracy of the aligned
+#' image, next to that of the
+#' coarse alignment, and the fine transformation
+#'
+#' @param prep the prepared images, see \code{.prepareFineRegistration}
+#' @param aligned_image the aligned query image
+#' @param aligned_mask the overlap mask of the aligned query image
+#' @param transformation the fine transformation, stored in the mapping
+#' @param compute_accuracy Should accuracy metrics be computed ?
+#'
+#' @noRd
+.fineRegistrationResult <- function(prep,
+                                    aligned_image,
+                                    aligned_mask,
+                                    transformation,
+                                    compute_accuracy = TRUE){
+
   # calculate alignment accuracy
   if(compute_accuracy){
     results <- getAlignmentAccuracy(
-      magick::image_convert(ref_image, 
-                            colorspace = "gray"), 
-      magick::image_convert(aligned_image, 
-                            colorspace = "gray"), 
+      magick::image_convert(prep$ref_image,
+                            colorspace = "gray"),
+      magick::image_convert(aligned_image,
+                            colorspace = "gray"),
       aligned_mask,
       "Fine")
     results[[1]] <- .collapse_xy(results[[1]])
-    
+
     # check SSIM maps
     fine_ssim_map <- if (!is.null(results[[2]])) .check_ssim_map(results[[2]]) else NA
   } else {
     results <- list(NULL, NULL, NULL)
     fine_ssim_map <- NA
   }
-  
+
   # convert images
   overlay_image <-
     if (!is.null(results[[3]])) magick::image_read(results[[3]]) else NA
 
   # return
-  return(list(aligned_image = aligned_image, 
-              pre_alignment_metrics = results_pre[[1]],
-              alignment_metrics = results[[1]],
-              coarse_ssim_map = coarse_ssim_map,
-              fine_ssim_map = fine_ssim_map,
-              overlay_image = overlay_image,
-              transformation = structure(
-                list(image = params_image),
-                class = "VoltRonSimpleITKTransform"
-              )))
+  list(aligned_image = aligned_image,
+       pre_alignment_metrics = prep$pre_alignment_metrics,
+       alignment_metrics = results[[1]],
+       coarse_ssim_map = prep$coarse_ssim_map,
+       fine_ssim_map = fine_ssim_map,
+       overlay_image = overlay_image,
+       transformation = transformation)
+}
+
+#' getLDDMMAutomatedRegistration
+#'
+#' Fine registration with LDDMM (the engine of STalign, see
+#' \code{RSTalign::lddmm}) after a coarse registration, the counterpart of
+#' \code{getSimpleITKAutomatedRegistration}.
+#'
+#' The query image warped by the coarse mapping (the source) and the reference
+#' image (the target) are resized to a working grid whose longer side has
+#' \code{max_size} pixels, converted to grayscale intensities in [0, 1], and
+#' each pixel of the grid is given a size of 30 units. This is the scale at
+#' which the defaults of \code{RSTalign::lddmm} work (30 micrometer pixels,
+#' intensities of the order of one), whatever the size of the images. Images
+#' should have bright tissue on a dark background, use the negate options
+#' otherwise. The other arguments are those of
+#' \code{getSimpleITKAutomatedRegistration}.
+#'
+#' LDDMM only moves points. The aligned image that is returned is the deformed
+#' source of \code{RSTalign::lddmm}: grayscale, computed on the working grid and
+#' sized up to the reference image, and the overlap mask is that of the coarse
+#' alignment. Images of a registered object only get the coarse mapping.
+#'
+#' @param lddmm_params a list of arguments of \code{RSTalign::lddmm} (e.g.
+#' \code{niter}, \code{a}, \code{sigmaM}), in the units of the working grid,
+#' and \code{max_size}, the number of pixels of the longer side of the grid.
+#'
+#' @noRd
+getLDDMMAutomatedRegistration <- function(
+    ref_image,
+    query_image,
+    invert_query = FALSE,
+    invert_ref = FALSE,
+    flipflop_query = "None",
+    flipflop_ref = "None",
+    rotate_query = "0",
+    rotate_ref = "0",
+    initial_mapping = NULL,
+    compute_accuracy = TRUE,
+    nthreads = -1,
+    lddmm_params = NULL
+){
+  # check RSTalign
+  if (!requireNamespace('RSTalign', quietly = TRUE)) {
+    stop("Please install RSTalign package!: ",
+         "remotes::install_github('BIMSBbioinfo/RSTalign')")
+  }
+
+  # images after the coarse alignment
+  prep <- .prepareFineRegistration(
+    ref_image = ref_image,
+    query_image = query_image,
+    invert_query = invert_query,
+    invert_ref = invert_ref,
+    flipflop_query = flipflop_query,
+    flipflop_ref = flipflop_ref,
+    rotate_query = rotate_query,
+    rotate_ref = rotate_ref,
+    initial_mapping = initial_mapping,
+    compute_accuracy = compute_accuracy
+  )
+
+  # parameters
+  params <- utils::modifyList(list(max_size = 300, niter = 2000L),
+                              as.list(lddmm_params))
+  max_size <- params$max_size
+  params$max_size <- NULL
+  if(nthreads >= 1)
+    params$num_threads <- as.integer(nthreads)
+
+  # the working grid, the pixel centres of the reference image (0, 1, ...)
+  # are at the same positions on the grid, in units of 30 per pixel of the grid
+  ref_info <- getImageInfo(prep$ref_image)
+  scale <- min(1, max_size / max(ref_info$width, ref_info$height))
+  width <- max(2, round(ref_info$width * scale))
+  height <- max(2, round(ref_info$height * scale))
+  unit <- 30 * scale
+  xw <- ((seq_len(width) - 0.5) * ref_info$width / width - 0.5) * unit
+  yw <- ((seq_len(height) - 0.5) * ref_info$height / height - 0.5) * unit
+
+  # grayscale images on the working grid, rows (y) x columns (x)
+  grid_image <- function(image){
+    image <- magick::image_convert(image, colorspace = "gray")
+    image <- magick::image_resize(
+      image,
+      magick::geometry_size_pixels(width, height, preserve_aspect = FALSE))
+    as.integer(magick::image_data(image, channels = "gray"))[, , 1] / 255
+  }
+
+  # LDDMM of the coarsely aligned query image (source) to the reference (target)
+  message("MESSAGE: Running LDDMM Alignment")
+  fit <- do.call(RSTalign::lddmm, c(
+    list(xI = list(yw, xw), I = grid_image(prep$query_image),
+         xJ = list(yw, xw), J = grid_image(prep$ref_image)),
+    params
+  ))
+  transformation <- structure(
+    list(A = fit$A, v = fit$v, xv = fit$xv, unit = unit),
+    class = "VoltRonLDDMMTransform"
+  )
+
+  # the aligned image is the deformed source of the fit, on the working grid,
+  # sized up to the reference image. It is only shown and scored, no image is
+  # warped by LDDMM
+  aligned_image <- magick::image_read(
+    as.raster(matrix(pmin(pmax(fit$AI, 0), 1), nrow = height, ncol = width))
+  )
+  aligned_image <- magick::image_resize(
+    aligned_image,
+    magick::geometry_size_pixels(ref_info$width, ref_info$height,
+                                 preserve_aspect = FALSE))
+
+  # return, the overlap mask is the one of the coarse alignment
+  .fineRegistrationResult(
+    prep = prep,
+    aligned_image = aligned_image,
+    aligned_mask = prep$mask_img,
+    transformation = transformation,
+    compute_accuracy = compute_accuracy
+  )
+}
+
+#' getFineAutomatedRegistration
+#'
+#' Run the fine registration chosen by \code{nonrigid}, after a coarse
+#' registration, see \code{getSimpleITKAutomatedRegistration} and
+#' \code{getLDDMMAutomatedRegistration}
+#'
+#' @param nonrigid the non-rigid registration method
+#' @param lddmm_params the parameters of LDDMM, see
+#' \code{getLDDMMAutomatedRegistration}
+#' @param ... the arguments of the fine registration
+#'
+#' @noRd
+getFineAutomatedRegistration <- function(nonrigid, lddmm_params = NULL, ...){
+  if(grepl("LDDMM", nonrigid)){
+    getLDDMMAutomatedRegistration(..., lddmm_params = lddmm_params)
+  } else {
+    getSimpleITKAutomatedRegistration(...)
+  }
+}
+
+#' .is_fine_nonrigid
+#'
+#' Is the non-rigid method a fine registration run after the coarse one
+#' (SimpleITK or LDDMM), rather than the TPS of OpenCV ?
+#'
+#' @noRd
+.is_fine_nonrigid <- function(nonrigid){
+  grepl("SimpleITK|LDDMM", nonrigid)
 }
 
 .sitk_to_magick <- function(sitk_img, lo = 0, hi = 255){
