@@ -364,12 +364,17 @@ vrNeighbourhoodEnrichmentSingle <- function(
       message("Getting Neighborhood graph of '", paste(blk_assays, collapse = ", "), "' ...")
     graphx <- vrGraph(object, graph.type = graph.type, assay = blk_assays)
     vertex_names <- igraph::V(graphx)$name
-    neighbors_graph <- igraph::neighborhood(graphx, nodes = vertex_names)
-    
-    # neighbor pairs as 0-based vertex indices (each point is also its own neighbor)
+
+    # neighbor pairs, each edge once, as 0-based vertex indices (no self loops),
+    # directed or multiple edges between the same points are counted once
+    edges <- igraph::as_edgelist(graphx, names = FALSE)
+    edges <- cbind(pmin(edges[, 1], edges[, 2]), pmax(edges[, 1], edges[, 2]))
+    edges <- edges[edges[, 1] != edges[, 2], , drop = FALSE]
+    if(igraph::is_directed(graphx) || !igraph::is_simple(graphx))
+      edges <- edges[!duplicated(edges[, 1] * (length(vertex_names) + 1) + edges[, 2]), , drop = FALSE]
     offset <- block_start[i]
-    from_ids[[i]] <- rep(seq_along(vertex_names), lengths(neighbors_graph)) - 1L + offset
-    to_ids[[i]] <- as.integer(unlist(neighbors_graph)) - 1L + offset
+    from_ids[[i]] <- as.integer(edges[, 1]) - 1L + offset
+    to_ids[[i]] <- as.integer(edges[, 2]) - 1L + offset
     grp[[i]] <- cur_grp[vertex_names]
     block_start <- c(block_start, offset + length(vertex_names))
   }
@@ -408,8 +413,13 @@ vrNeighbourhoodEnrichmentSingle <- function(
   # drop pairs of groups that are never neighbors, observed or permuted
   keep <- obs > 0 | sim_mean > 0
   neigh_results <- neigh_results[keep, ]
-  neigh_results$p_assoc_adj <- p.adjust(neigh_results$p_assoc, method = "fdr")
-  neigh_results$p_segreg_adj <- p.adjust(neigh_results$p_segreg, method = "fdr")
+
+  # counts are symmetric: one test per unordered pair of groups, reported in both directions
+  pair <- ((pmin(from_code, to_code) - 1L) * n_groups + pmax(from_code, to_code))[keep]
+  test <- !duplicated(pair)
+  test_idx <- match(pair, pair[test])
+  neigh_results$p_assoc_adj <- p.adjust(neigh_results$p_assoc[test], method = "fdr")[test_idx]
+  neigh_results$p_segreg_adj <- p.adjust(neigh_results$p_segreg[test], method = "fdr")[test_idx]
   
   # number of points per group
   grp_counts <- tabulate(grp_codes + 1L, nbins = n_groups)

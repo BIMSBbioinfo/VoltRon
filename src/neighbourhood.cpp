@@ -4,21 +4,21 @@
 
 /* Permutation test for neighbourhood enrichment of pairs of groups (labels).
  *
- * from, to    : 0-based vertex indices of directed neighbour pairs
+ * from, to    : 0-based vertex indices of neighbour pairs (edges), each edge once
  * labels      : 0-based group code of each vertex
  * n_groups    : number of groups
  * num_sim     : number of label permutations
  * block_start : 0-based start of each block of vertices (e.g. assays, FOVs),
  *               plus length(labels) at the end; vertices are ordered by block
  *
- * Neighbour pairs are counted for every (from group, to group) combination,
- * once for the observed labels and once per permutation, summed over all
- * blocks. Labels are shuffled only within each block, so every block keeps
+ * Edges are undirected: each is counted once for its unordered pair of
+ * groups, once for the observed labels and once per permutation, summed over
+ * all blocks. Labels are shuffled only within each block, so every block keeps
  * its own group composition. Only running totals are kept, never the permuted
  * labels themselves. Labels are shuffled in place with a Fisher-Yates shuffle
  * driven by R's RNG, so set.seed() makes results reproducible.
  *
- * Returns n_groups x n_groups matrices (rows: from group, columns: to group):
+ * Returns symmetric n_groups x n_groups matrices (rows and columns: groups):
  *   obs       observed number of neighbour pairs
  *   sim_mean  mean number of neighbour pairs over permutations
  *   n_ge      number of permutations with at least as many pairs as observed
@@ -65,10 +65,13 @@ Rcpp::List neighbourhood_enrichment_perm(const Rcpp::IntegerVector& from,
   std::vector<double> obs(n_cells), sim_sum(n_cells, 0.0),
       n_ge(n_cells, 0.0), n_le(n_cells, 0.0);
 
+  // unordered pairs of groups, (a, b) with a <= b at a + n_groups * b
   auto count_pairs = [&]() {
     std::fill(count.begin(), count.end(), 0);
-    for (R_xlen_t e = 0; e < n_pairs; e++)
-      count[lab[f[e]] + (size_t) n_groups * lab[t[e]]]++;
+    for (R_xlen_t e = 0; e < n_pairs; e++) {
+      const int a = lab[f[e]], b = lab[t[e]];
+      count[std::min(a, b) + (size_t) n_groups * std::max(a, b)]++;
+    }
   };
 
   // observed
@@ -96,11 +99,15 @@ Rcpp::List neighbourhood_enrichment_perm(const Rcpp::IntegerVector& from,
 
   Rcpp::NumericMatrix obs_m(n_groups, n_groups), mean_m(n_groups, n_groups),
       ge_m(n_groups, n_groups), le_m(n_groups, n_groups);
-  for (size_t k = 0; k < n_cells; k++) {
-    obs_m[k] = obs[k];
-    mean_m[k] = sim_sum[k] / num_sim;
-    ge_m[k] = n_ge[k];
-    le_m[k] = n_le[k];
+  for (int r = 0; r < n_groups; r++) {
+    for (int c = 0; c < n_groups; c++) {
+      const size_t m = r + (size_t) n_groups * c;
+      const size_t k = std::min(r, c) + (size_t) n_groups * std::max(r, c);
+      obs_m[m] = obs[k];
+      mean_m[m] = sim_sum[k] / num_sim;
+      ge_m[m] = n_ge[k];
+      le_m[m] = n_le[k];
+    }
   }
   return Rcpp::List::create(Rcpp::Named("obs") = obs_m,
                             Rcpp::Named("sim_mean") = mean_m,

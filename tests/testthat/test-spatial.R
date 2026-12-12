@@ -170,22 +170,43 @@ test_that("neighborhood analysis", {
   expect_true(all(results$p_assoc + results$p_segreg > 1))
   # pairs of groups that are never neighbors are not associated
   expect_true(all(results$p_assoc[results$value == 0] == 1))
+  
+  # each pair of groups is tested once and reported in both directions
+  rev_idx <- match(paste(results$to_value, results$from_value), paste(results$from_value, results$to_value))
+  expect_false(anyNA(rev_idx))
+  stat_cols <- c("p_assoc", "p_segreg", "value", "p_assoc_adj", "p_segreg_adj")
+  expect_equal(results[rev_idx, stat_cols], results[, stat_cols], ignore_attr = TRUE)
+  test <- results$from_value <= results$to_value
+  expect_equal(results$p_assoc_adj[test], p.adjust(results$p_assoc[test], method = "fdr"))
+  expect_equal(results$p_segreg_adj[test], p.adjust(results$p_segreg[test], method = "fdr"))
 
   # reproducible with the same seed
   results2 <- vrNeighbourhoodEnrichment(xenium_data, group.by = "clusters", graph.type = "delaunay", verbose = FALSE)
   expect_identical(results, results2)
+  
+  # multiple edges between the same points are counted once
+  graph <- vrGraph(xenium_data, graph.type = "delaunay")
+  vrGraph(xenium_data, graph.type = "delaunay_multi") <- 
+    igraph::add_edges(graph, t(igraph::as_edgelist(graph)[1:100, ]))
+  results_multi <- vrNeighbourhoodEnrichment(xenium_data, group.by = "clusters", graph.type = "delaunay_multi", verbose = FALSE)
+  expect_identical(results_multi, results)
 })
 
 test_that("neighborhood enrichment permutation kernel", {
   
-  # two path graphs (blocks), both directions, with random labels
+  # two path graphs (blocks), each edge once, with random labels
   set.seed(1)
   n <- 30; K <- 3; num_sim <- 20
   block_start <- c(0L, 12L, 30L)
-  from <- c(0:10, 1:11, 12:28, 13:29)
-  to <- c(1:11, 0:10, 13:29, 12:28)
+  from <- c(0:10, 12:28)
+  to <- c(1:11, 13:29)
   lab <- sample(0:(K-1), n, replace = TRUE)
-  count_pairs <- function(l) matrix(as.numeric(tabulate(l[from + 1] + K * l[to + 1] + 1, K * K)), K, K)
+  # edges counted once per unordered pair of groups, as a symmetric matrix
+  count_pairs <- function(l) {
+    a <- pmin(l[from + 1], l[to + 1]); b <- pmax(l[from + 1], l[to + 1])
+    m <- matrix(as.numeric(tabulate(a + K * b + 1, K * K)), K, K)
+    m + t(m) - diag(diag(m))
+  }
   obs <- count_pairs(lab)
   
   # reference in R, same Fisher-Yates shuffle with R's RNG, within each block
@@ -216,6 +237,9 @@ test_that("neighborhood enrichment permutation kernel", {
     expect_equal(res$sim_mean, Reduce(`+`, sims) / num_sim)
     expect_equal(res$n_ge, Reduce(`+`, lapply(sims, function(x) 1 * (x >= obs))))
     expect_equal(res$n_le, Reduce(`+`, lapply(sims, function(x) 1 * (x <= obs))))
+    # the direction of edges does not matter
+    set.seed(2)
+    expect_identical(neighbourhood_enrichment_perm(to, from, lab, K, num_sim, bs), res)
   }
   
   # labels stay in their block: one label per block never changes counts
