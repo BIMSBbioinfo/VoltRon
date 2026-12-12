@@ -164,9 +164,12 @@ test_that("neighborhood analysis", {
   expect_error(results <- vrNeighbourhoodEnrichment(xenium_data, group.by = "clusters2", graph.type = "delaunay", verbose = FALSE))
   expect_true(all(c("from_value", "to_value", "p_assoc", "p_segreg", "value",
                     "p_assoc_adj", "p_segreg_adj", "n_from", "n_to") %in% colnames(results)))
-  expect_true(all(results$p_assoc >= 0 & results$p_assoc <= 1))
-  expect_true(all(results$p_segreg >= 0 & results$p_segreg <= 1))
-  expect_true(all(results$p_assoc + results$p_segreg <= 1))
+  # permutation p-values are never 0, and ties count for both tests
+  expect_true(all(results$p_assoc >= 1/1001 & results$p_assoc <= 1))
+  expect_true(all(results$p_segreg >= 1/1001 & results$p_segreg <= 1))
+  expect_true(all(results$p_assoc + results$p_segreg > 1))
+  # pairs of groups that are never neighbors are not associated
+  expect_true(all(results$p_assoc[results$value == 0] == 1))
 
   # reproducible with the same seed
   results2 <- vrNeighbourhoodEnrichment(xenium_data, group.by = "clusters", graph.type = "delaunay", verbose = FALSE)
@@ -211,15 +214,15 @@ test_that("neighborhood enrichment permutation kernel", {
     sims <- ref_perm(bs)
     expect_equal(res$obs, obs)
     expect_equal(res$sim_mean, Reduce(`+`, sims) / num_sim)
-    expect_equal(res$n_greater, Reduce(`+`, lapply(sims, function(x) 1 * (x > obs))))
-    expect_equal(res$n_less, Reduce(`+`, lapply(sims, function(x) 1 * (x < obs))))
+    expect_equal(res$n_ge, Reduce(`+`, lapply(sims, function(x) 1 * (x >= obs))))
+    expect_equal(res$n_le, Reduce(`+`, lapply(sims, function(x) 1 * (x <= obs))))
   }
   
   # labels stay in their block: one label per block never changes counts
   lab2 <- c(rep(0L, 12), rep(1L, 18))
   res2 <- neighbourhood_enrichment_perm(from, to, lab2, 2L, num_sim, block_start)
   expect_equal(res2$sim_mean, res2$obs)
-  expect_true(all(res2$n_greater == 0 & res2$n_less == 0))
+  expect_true(all(res2$n_ge == num_sim & res2$n_le == num_sim))
   
   # wrong inputs
   expect_error(neighbourhood_enrichment_perm(from, to, lab, 2L, num_sim, block_start))
@@ -252,7 +255,8 @@ test_that("neighborhood analysis combined across assays", {
   key_comb <- paste(results_comb$from_value, results_comb$to_value)
   expect_setequal(key_comb, key1)
   expect_equal(results_comb$n_from[match(key1, key_comb)], 2 * res1$n_from)
-  expect_true(all(results_comb$p_assoc + results_comb$p_segreg <= 1))
+  expect_true(all(results_comb$p_assoc > 0 & results_comb$p_segreg > 0))
+  expect_true(all(results_comb$p_assoc + results_comb$p_segreg > 1))
   
   # combined test of one assay is the per assay test
   results_one <- vrNeighbourhoodEnrichment(merged_data, assay = "Assay1", group.by = "clusters", 

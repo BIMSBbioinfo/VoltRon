@@ -396,11 +396,12 @@ vrNeighbourhoodEnrichmentSingle <- function(
   to_code <- rep(seq_len(n_groups), each = n_groups)
   obs <- as.vector(perm$obs)
   sim_mean <- as.vector(perm$sim_mean)
+  # permutation p-values (1 + #ties or more extreme) / (1 + num.sim), never 0
   neigh_results <- data.frame(
     from_value = grp_levels[from_code],
     to_value = grp_levels[to_code],
-    p_assoc = as.vector(perm$n_greater) / num.sim,
-    p_segreg = as.vector(perm$n_less) / num.sim,
+    p_assoc = (1 + as.vector(perm$n_ge)) / (1 + num.sim),
+    p_segreg = (1 + as.vector(perm$n_le)) / (1 + num.sim),
     value = ifelse(obs > 0 & sim_mean > 0, log(obs / sim_mean), 0)
   )
   

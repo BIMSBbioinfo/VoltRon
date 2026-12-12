@@ -21,8 +21,10 @@
  * Returns n_groups x n_groups matrices (rows: from group, columns: to group):
  *   obs       observed number of neighbour pairs
  *   sim_mean  mean number of neighbour pairs over permutations
- *   n_greater number of permutations with more pairs than observed
- *   n_less    number of permutations with fewer pairs than observed
+ *   n_ge      number of permutations with at least as many pairs as observed
+ *   n_le      number of permutations with at most as many pairs as observed
+ * Ties count on both sides, as in the permutation p-values
+ * (1 + n_ge) / (1 + num_sim) and (1 + n_le) / (1 + num_sim).
  */
 // [[Rcpp::export]]
 Rcpp::List neighbourhood_enrichment_perm(const Rcpp::IntegerVector& from,
@@ -61,7 +63,7 @@ Rcpp::List neighbourhood_enrichment_perm(const Rcpp::IntegerVector& from,
   const size_t n_cells = (size_t) n_groups * n_groups;
   std::vector<R_xlen_t> count(n_cells);
   std::vector<double> obs(n_cells), sim_sum(n_cells, 0.0),
-      n_greater(n_cells, 0.0), n_less(n_cells, 0.0);
+      n_ge(n_cells, 0.0), n_le(n_cells, 0.0);
 
   auto count_pairs = [&]() {
     std::fill(count.begin(), count.end(), 0);
@@ -86,22 +88,22 @@ Rcpp::List neighbourhood_enrichment_perm(const Rcpp::IntegerVector& from,
     for (size_t k = 0; k < n_cells; k++) {
       const double c = (double) count[k];
       sim_sum[k] += c;
-      if (c > obs[k]) n_greater[k]++;
-      else if (c < obs[k]) n_less[k]++;
+      if (c >= obs[k]) n_ge[k]++;
+      if (c <= obs[k]) n_le[k]++;
     }
     if (s % 10 == 0) Rcpp::checkUserInterrupt();
   }
 
   Rcpp::NumericMatrix obs_m(n_groups, n_groups), mean_m(n_groups, n_groups),
-      greater_m(n_groups, n_groups), less_m(n_groups, n_groups);
+      ge_m(n_groups, n_groups), le_m(n_groups, n_groups);
   for (size_t k = 0; k < n_cells; k++) {
     obs_m[k] = obs[k];
     mean_m[k] = sim_sum[k] / num_sim;
-    greater_m[k] = n_greater[k];
-    less_m[k] = n_less[k];
+    ge_m[k] = n_ge[k];
+    le_m[k] = n_le[k];
   }
   return Rcpp::List::create(Rcpp::Named("obs") = obs_m,
                             Rcpp::Named("sim_mean") = mean_m,
-                            Rcpp::Named("n_greater") = greater_m,
-                            Rcpp::Named("n_less") = less_m);
+                            Rcpp::Named("n_ge") = ge_m,
+                            Rcpp::Named("n_le") = le_m);
 }
