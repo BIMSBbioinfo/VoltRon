@@ -210,12 +210,6 @@ registerSpatialData <- function(
     )
     updateTabPanels(centre, register_ind, input, output, session)
 
-    ## Transform images ####
-    trans_image_query_list <- transformImageQueryList(
-      orig_image_query_list,
-      input
-    )
-
     ## Images ####
     # images (all channels and representative), image info and rasterization
     # parameters, rasterized images change with their pixel size
@@ -351,8 +345,6 @@ registerSpatialData <- function(
           registration_mapping_list,
           register_ind,
           centre,
-          input,
-          reg_mode = ifelse(input$automatictag, "auto", "manual"),
           image_list = img_data$rep,
           raster_list = img_data$raster
         )
@@ -1195,8 +1187,6 @@ initiateParameterPanels <- function(
 #' @param mapping_list a list of transformation matrices
 #' @param register_ind the indices of query images/spatialdatasets
 #' @param centre the index of the central reference image/spatialdata
-#' @param input input
-#' @param reg_mode the registration mode, either "auto" or "manual"
 #' @param image_list the list of query/ref images
 #' @param aligned_image_list the list of aligned query/ref images
 #' @param raster_list the list of rasterization parameters, NULL for objects with images
@@ -1207,8 +1197,6 @@ getRegisteredObject <- function(
   mapping_list,
   register_ind,
   centre,
-  input,
-  reg_mode = "manual",
   image_list = NULL,
   aligned_image_list = NULL,
   raster_list = NULL
@@ -1226,15 +1214,6 @@ getRegisteredObject <- function(
     # register all assays
     for (i in register_ind) {
       
-      # choose image query and ref order
-      if (i > ref_ind) {
-        ref_extension = paste0("ref_image", ref_ind)
-        query_extension = paste0("query_image", i)
-      } else {
-        ref_extension = paste0("query_image", ref_ind)
-        query_extension = paste0("ref_image", i)
-      }
-
       # register the VoltRon object
       for (assy in vrAssayNames(obj_list[[i]], assay = "all")) {
         # Increment the progress bar, and update the detail text.
@@ -1249,10 +1228,6 @@ getRegisteredObject <- function(
           assay = assy,
           mapping = mapping_list[[paste0(i)]],
           reference_image = image_list[[ref_ind]],
-          input = input,
-          reg_mode = reg_mode,
-          ref_extension = ref_extension,
-          query_extension = query_extension,
           query_image = image_list[[i]],
           query_raster = raster_list[[i]],
           ref_raster = raster_list[[ref_ind]]
@@ -1272,8 +1247,6 @@ getRegisteredObject <- function(
 #' @param mapping_list a list of transformation matrices
 #' @param register_ind the indices of query images/spatialdatasets
 #' @param centre the index of the central reference image/spatialdata
-#' @param input input
-#' @param reg_mode the registration mode, either "auto" or "manual"
 #' @param image_list the list of query/ref images
 #' @param aligned_image_list the list of aligned query/ref images
 #' @param raster_list the list of rasterization parameters, NULL for objects with images
@@ -1284,8 +1257,6 @@ getRegisteredObjectNonShiny <- function(
   mapping_list,
   register_ind,
   centre,
-  input,
-  reg_mode = "manual",
   image_list = NULL,
   aligned_image_list = NULL,
   raster_list = NULL
@@ -1302,15 +1273,6 @@ getRegisteredObjectNonShiny <- function(
 
   # register all assays
   for (i in register_ind) {
-    # choose image query and ref order
-    if (i > ref_ind) {
-      ref_extension = paste0("ref_image", ref_ind)
-      query_extension = paste0("query_image", i)
-    } else {
-      ref_extension = paste0("query_image", ref_ind)
-      query_extension = paste0("ref_image", i)
-    }
-
     # register the VoltRon object
     for (assy in vrAssayNames(obj_list[[i]], assay = "all")) {
       # message
@@ -1322,10 +1284,6 @@ getRegisteredObjectNonShiny <- function(
         assay = assy,
         mapping = mapping_list[[paste0(i)]],
         reference_image = image_list[[ref_ind]],
-        input = input,
-        reg_mode = reg_mode,
-        ref_extension = ref_extension,
-        query_extension = query_extension,
         query_image = image_list[[i]],
         query_raster = raster_list[[i]],
         ref_raster = raster_list[[ref_ind]]
@@ -1338,20 +1296,19 @@ getRegisteredObjectNonShiny <- function(
 
 #' applyPerspectiveTransform
 #'
-#' Applying a perspective transformation to the VoltRon object
+#' Applying a perspective transformation to the VoltRon object. Mappings, of
+#' both manual and automated registration, map the pixels of the query image
+#' to those of the reference image as they are, any rotation and flip/flop of
+#' the images is a part of the mapping (see \code{foldTransformations}).
 #'
 #' @param object a VoltRon objects
 #' @param mapping a list of transformation matrices
-#' @param reference_image the reference image
-#' @param input input
-#' @param reg_mode the registration mode, either "auto" or "manual"
-#' @param ref_extension the shiny extension of reference image
-#' @param query_extension the shiny extension of query image
+#' @param reference_image the (representative) reference image used for registration
 #' @param query_image the (representative) query image used for registration
 #' @param query_raster the rasterization parameters of the query, NULL if the query has images
 #' @param ref_raster the rasterization parameters of the reference, NULL if the reference has images
 #'
-#' @importFrom magick image_info
+#' @importFrom magick image_read
 #'
 #' @noRd
 applyPerspectiveTransform <- function(
@@ -1359,11 +1316,7 @@ applyPerspectiveTransform <- function(
   assay = NULL,
   mapping,
   reference_image,
-  input,
-  reg_mode,
-  ref_extension,
-  query_extension,
-  query_image = NULL,
+  query_image,
   query_raster = NULL,
   ref_raster = NULL
 ) {
@@ -1402,174 +1355,57 @@ applyPerspectiveTransform <- function(
     channel_names <- NULL
   }
 
-  if (reg_mode == "manual") {
-    # get the multiplication of all homography matrices
-    # cur_mapping <- Reduce("%*%", mapping)
-    mapping <- manageMapping(mapping)
+  # get the multiplication of all homography matrices
+  mapping <- manageMapping(mapping)
 
-    # manual mappings are estimated on landmarks in the image space (origin
-    # at the top left), hence move coordinates of rasterized images there
-    # before mapping and back after
-    flip_y <- !is.null(query_raster) || !is.null(ref_raster)
-    if (flip_y) {
-      query_height <- getImageInfo(query_image)$height
-      ref_height <- getImageInfo(reference_image)$height
-    }
+  # mappings are in the image space (origin at the top left), hence move
+  # coordinates there before mapping and back after
+  query_height <- getImageInfo(query_image)$height
+  ref_height <- getImageInfo(reference_image)$height
+  mapCoordinates <- function(xy) {
+    xy[, 2] <- query_height - xy[, 2]
+    xy <- applyMapping(xy, mapping)
+    xy[, 2] <- ref_height - xy[, 2]
+    xy
+  }
 
-    # get registered coordinates
-    coords_reg <- as.matrix(as(coords, "dgCMatrix"))
-    if (flip_y) {
-      coords_reg[, "y"] <- query_height - coords_reg[, "y"]
-    }
-    coords_reg[, c("x", "y")] <- applyMapping(coords_reg[, c("x", "y")], mapping)
-    if (flip_y) {
-      coords_reg[, "y"] <- ref_height - coords_reg[, "y"]
-    }
-    rownames(coords_reg) <- rownames(coords)
-    colnames(coords_reg) <- colnames(coords)
+  # get registered coordinates
+  coords_reg <- as.matrix(as(coords, "dgCMatrix"))
+  coords_reg[, c("x", "y")] <- mapCoordinates(coords_reg[, c("x", "y"), drop = FALSE])
+  rownames(coords_reg) <- rownames(coords)
+  colnames(coords_reg) <- colnames(coords)
 
-    # get registered segments
-    if (length(segments) > 0) {
-      segments_reg <- do.call(rbind, segments)
-      if (flip_y) {
-        segments_reg[, "y"] <- query_height - segments_reg[, "y"]
-      }
-      segments_reg[, colnames(segments_reg) %in% c("x", "y")] <- applyMapping(
-        as.matrix(segments_reg[, colnames(segments_reg) %in% c("x", "y")]),
-        mapping
-      )
-      if (flip_y) {
-        segments_reg[, "y"] <- ref_height - segments_reg[, "y"]
-      }
-      segments_reg <- split(segments_reg, segments_reg[, 1])
-      names(segments_reg) <- names(segments)
-    } else {
-      segments_reg <- segments
-    }
+  # get registered segments
+  if (length(segments) > 0) {
+    segments_reg <- do.call(rbind, segments)
+    xy <- colnames(segments_reg) %in% c("x", "y")
+    segments_reg[, xy] <- mapCoordinates(as.matrix(segments_reg[, xy]))
+    segments_reg <- split(segments_reg, segments_reg[, 1])
+    names(segments_reg) <- names(segments)
+  } else {
+    segments_reg <- segments
+  }
 
-    # get registered image (including all channels)
-    image_reg_list <- sapply(
-      channel_names,
-      function(x) NULL,
-      USE.NAMES = TRUE
+  # get registered image (including all channels)
+  image_reg_list <- sapply(
+    channel_names,
+    function(x) NULL,
+    USE.NAMES = TRUE
+  )
+  for (channel_ind in names(image_reg_list)) {
+    channel_image <- vrImages(
+      object[[assay]],
+      channel = channel_ind,
+      as.raster = TRUE
     )
-    for (channel_ind in names(image_reg_list)) {
-      query_image <- vrImages(
-        object[[assay]],
-        channel = channel_ind,
-        as.raster = TRUE
-      )
-      if (!inherits(query_image, "ImageArray")) {
-        query_image <- magick::image_read(query_image)
-      }
-      warped_image <- warpImage(
-        ref_image = reference_image,
-        query_image = query_image,
-        mapping = mapping
-      )
-      image_reg_list[[channel_ind]] <- warped_image
+    if (!inherits(channel_image, "ImageArray")) {
+      channel_image <- magick::image_read(channel_image)
     }
-  } else if (reg_mode == "auto") {
-    # get the multiplication of all homography matrices
-    mapping <- manageMapping(mapping)
-
-    # images, use the rasterized image if the query has no images
-    ref_image <- transformImage(reference_image, ref_extension, input)
-    if (is.null(query_raster)) {
-      query_image <- vrImages(object[[assay]], as.raster = TRUE)
-      if (!inherits(query_image, "ImageArray")) {
-        query_image <- magick::image_read(query_image)
-      }
-    }
-    query_image <- transformImage(query_image, query_extension, input)
-
-    # image info
-    query_info <- getImageInfo(query_image)
-    ref_info <- getImageInfo(ref_image)
-
-    # get registered coordinates
-    coords_reg <- as.data.frame(as.matrix(as(coords, "dgCMatrix")))
-    coords_reg <- transformImageKeypoints(
-      query_image,
-      coords_reg[, c("x", "y")],
-      query_extension,
-      input
-    )$keypoints
-
-    coords_reg[, 2] <- query_info$height - coords_reg[, 2]
-    coords_reg <- as.matrix(coords_reg)
-    coords_reg <- applyMapping(coords_reg, mapping)
-    coords_reg <- as.data.frame(coords_reg)
-    coords_reg[, 2] <- ref_info$height - coords_reg[, 2]
-
-    colnames(coords_reg) <- c("x", "y")
-    coords_reg <- transformKeypoints(
-      ref_image,
-      coords_reg,
-      ref_extension,
-      input
+    image_reg_list[[channel_ind]] <- warpImage(
+      ref_image = reference_image,
+      query_image = channel_image,
+      mapping = mapping
     )
-    coords_reg <- as.matrix(coords_reg)
-    rownames(coords_reg) <- rownames(coords)
-
-    # fix 3rd dimension
-    coords[, c("x", "y")] <- coords_reg[, c("x", "y")]
-    coords_reg <- coords
-
-    # get registered segments
-    if (length(segments) > 0) {
-      segments_reg <- do.call(rbind, segments)
-      segments_reg <- as.data.frame(segments_reg)
-      segments_reg <- transformImageKeypoints(
-        query_image,
-        segments_reg,
-        query_extension,
-        input
-      )$keypoints
-      segments_reg[, colnames(segments_reg) %in% c("y")] <- query_info$height -
-        segments_reg[, colnames(segments_reg) %in% c("y")]
-      segments_reg[, colnames(segments_reg) %in% c("x", "y")] <- applyMapping(
-        as.matrix(segments_reg[, colnames(segments_reg) %in% c("x", "y")]),
-        mapping
-      )
-      segments_reg[, colnames(segments_reg) %in% c("y")] <- ref_info$height -
-        segments_reg[, colnames(segments_reg) %in% c("y")]
-      segments_reg <- transformKeypoints(
-        ref_image,
-        segments_reg,
-        ref_extension,
-        input
-      )
-      segments_reg <- split(segments_reg, segments_reg[, 1])
-      names(segments_reg) <- names(segments)
-    } else {
-      segments_reg <- segments
-    }
-
-    # get registered image (including all channels)
-    image_reg_list <- sapply(
-      channel_names,
-      function(x) NULL,
-      USE.NAMES = TRUE
-    )
-    for (channel_ind in names(image_reg_list)) {
-
-      # rotate, flip and flop before warping in C++
-      ref_image <- transformImage(reference_image, ref_extension, input)
-      query_image <- vrImages(
-        object[[assay]],
-        channel = channel_ind,
-        as.raster = TRUE
-      )
-      if (!inherits(query_image, "ImageArray")) {
-        query_image <- magick::image_read(query_image)
-      }
-      query_image <- transformImage(query_image, query_extension, input)
-      query_image <- warpImage(ref_image, query_image, mapping = mapping)
-      query_image <- transformImageReverse(query_image, ref_extension, input)
-
-      image_reg_list[[channel_ind]] <- query_image
-    }
   }
 
   # if the reference has no images, move registered coordinates, segments
@@ -3542,95 +3378,86 @@ applyDisplacementFieldMapping <- function(coords, mapping){
 # Managing Transformations ####
 ####
 
-#' transformImage
+#' getTransformationMatrix
 #'
-#' Apply given transformations to a magick image
+#' The 3x3 matrix of the rotation (clockwise) and the flip/flop of an image
+#' before registration, in the order that they are applied (see
+#' \code{preprocessImage} in C++), from the pixels of the image to those of
+#' the rotated and flipped/flopped image. Pixels are in the image space (origin
+#' at the top left) and their centres are at integers, as in OpenCV.
 #'
-#' @param image magick image
-#' @param extension name extension for the shiny input parameter
-#' @param input shiny input
-#'
-#' @importFrom magick image_flip image_flop image_rotate
+#' @param width the width of the image
+#' @param height the height of the image
+#' @param rotate the clockwise rotation, 0, 90, 180 or 270 degrees
+#' @param flipflop "None", "Flip" (upside down) or "Flop" (left to right)
 #'
 #' @noRd
-transformImage <- function(image, extension, input) {
-  # rotate image and keypoints
-  input_rotate <- as.numeric(input[[paste0("rotate_", extension)]])
-  image <- rotateImage(image, input_rotate)
+getTransformationMatrix <- function(width, height, rotate = 0,
+                                    flipflop = "None") {
+  # the last pixel of each axis
+  w <- width - 1
+  h <- height - 1
 
-  # flip flop image and keypoints
-  input_flipflop <- input[[paste0("flipflop_", extension)]]
-  if (input_flipflop == "Flip") {
-    image <- flipImage(image)
-  } else if (input_flipflop == "Flop") {
-    image <- flopImage(image)
+  # rotation
+  mat <- switch(
+    as.character(as.numeric(rotate)),
+    "0" = diag(3),
+    "90" = rbind(c(0, -1, h), c(1, 0, 0), c(0, 0, 1)),
+    "180" = rbind(c(-1, 0, w), c(0, -1, h), c(0, 0, 1)),
+    "270" = rbind(c(0, 1, 0), c(-1, 0, w), c(0, 0, 1)),
+    stop("Images can only be rotated by 0, 90, 180 or 270 degrees")
+  )
+  if (as.numeric(rotate) %in% c(90, 270)) {
+    w <- height - 1
+    h <- width - 1
   }
 
-  # return image
-  image
+  # flip/flop of the rotated image
+  if (identical(flipflop, "Flip")) {
+    mat <- rbind(c(1, 0, 0), c(0, -1, h), c(0, 0, 1)) %*% mat
+  } else if (identical(flipflop, "Flop")) {
+    mat <- rbind(c(-1, 0, w), c(0, 1, 0), c(0, 0, 1)) %*% mat
+  }
+  mat
 }
 
-#' transformImageReverse
+#' foldTransformations
 #'
-#' Apply given transformations to a magick image in reverse fashion
+#' Turn a mapping estimated between rotated and flipped/flopped images into a
+#' mapping between the images as they are: the matrix is multiplied by the
+#' matrix of the query image and the inverse of that of the reference image
+#' (see \code{getTransformationMatrix}), and the landmarks of a TPS, which are
+#' in the space of the transformed reference image, are moved back to the
+#' reference image.
 #'
-#' @param image magick image
-#' @param extension name extension for the shiny input parameter
-#' @param input shiny input
-#'
-#' @importFrom magick image_flip image_flop image_rotate
+#' @param mapping a list of the transformation matrix (2x3 or 3x3) and the
+#' landmarks of a TPS (or NULL)
+#' @param query_mat the matrix of the query image
+#' @param ref_mat the matrix of the reference image
 #'
 #' @noRd
-transformImageReverse <- function(image, extension, input) {
-  # flip flop image and keypoints
-  input_flipflop <- input[[paste0("flipflop_", extension)]]
-  if (input_flipflop == "Flip") {
-    image <- flipImage(image)
-  } else if (input_flipflop == "Flop") {
-    image <- flopImage(image)
+foldTransformations <- function(mapping, query_mat, ref_mat) {
+  ref_inv <- solve(ref_mat)
+
+  # transformation matrix, an affine one (2x3) stays affine
+  h <- mapping[[1]]
+  if (nrow(h) %in% c(2, 3)) {
+    affine <- nrow(h) == 2
+    if (affine) {
+      h <- rbind(h, c(0, 0, 1))
+    }
+    h <- ref_inv %*% h %*% query_mat
+    mapping[[1]] <- if (affine) h[1:2, , drop = FALSE] else h
   }
 
-  # rotate image and keypoints
-  input_rotate <- 360 - as.numeric(input[[paste0("rotate_", extension)]])
-  image <- rotateImage(image, input_rotate)
-
-  # return image
-  image
-}
-
-#' transformImageQueryList
-#'
-#' Apply given transformations to a list of magick image and return shiny reactive
-#'
-#' @param image_list magick image
-#' @param input shiny input
-#'
-#' @noRd
-transformImageQueryList <- function(image_list, input) {
-  # length of images
-  len_register <- length(image_list) - 1
-  trans_query_list <- lapply(seq_len(len_register), function(i) {
-    reactive({
-      list(
-        ref = transformImage(image_list[[i]], paste0("ref_image", i), input),
-        query = transformImage(
-          image_list[[i + 1]],
-          paste0("query_image", i + 1),
-          input
-        )
-      )
+  # landmarks of the TPS
+  if (!is.null(mapping[[2]])) {
+    mapping[[2]] <- lapply(mapping[[2]], function(pts) {
+      pts <- cbind(as.matrix(pts), 1) %*% t(ref_inv)
+      pts[, 1:2, drop = FALSE]
     })
-  })
-
-  ####
-  names(trans_query_list) <- paste0(
-    seq_len(length(image_list) - 1),
-    "-",
-    2:length(image_list)
-  ) # REMOVE LATER, or decide not to
-  ####
-
-  return(trans_query_list)
+  }
+  mapping
 }
 
 #' warpImage
@@ -4095,10 +3922,6 @@ computeManualPairwiseTransform <- function(
           cur_map[2]
         )]] ==
           "Yes",
-        flipflop_query = FALSE,
-        flipflop_ref = FALSE,
-        rotate_query = FALSE,
-        rotate_ref = FALSE,
         initial_mapping = list(reg[[1]]),
         compute_accuracy = compute_accuracy, 
         nthreads = nthreads
@@ -4487,6 +4310,12 @@ computeAutomatedPairwiseTransform <- function(
       ref_image,
       geometry = magick::geometry_size_percent(100 * ref_scale)
     )
+
+    # rotation and flip/flop of images before registration
+    rotate_query <- input[[paste0("rotate_", query_label, "_image", cur_map[1])]]
+    rotate_ref <- input[[paste0("rotate_", ref_label, "_image", cur_map[2])]]
+    flipflop_query <- input[[paste0("flipflop_", query_label, "_image", cur_map[1])]]
+    flipflop_ref <- input[[paste0("flipflop_", ref_label, "_image", cur_map[2])]]
     
     # check non-rigid
     nonrigid <- if(is.null(input$nonrigid)) "None" else input$nonrigid
@@ -4520,25 +4349,10 @@ computeAutomatedPairwiseTransform <- function(
         cur_map[2]
       )]] ==
         "Yes",
-      flipflop_query = input[[paste0(
-        "flipflop_",
-        query_label,
-        "_image",
-        cur_map[1]
-      )]],
-      flipflop_ref = input[[paste0(
-        "flipflop_",
-        ref_label,
-        "_image",
-        cur_map[2]
-      )]],
-      rotate_query = input[[paste0(
-        "rotate_",
-        query_label,
-        "_image",
-        cur_map[1]
-      )]],
-      rotate_ref = input[[paste0("rotate_", ref_label, "_image", cur_map[2])]],
+      flipflop_query = flipflop_query,
+      flipflop_ref = flipflop_ref,
+      rotate_query = rotate_query,
+      rotate_ref = rotate_ref,
       matcher = input$Matcher,
       method = input$Method,
       nonrigid = nonrigid,
@@ -4563,6 +4377,19 @@ computeAutomatedPairwiseTransform <- function(
       reg[[1]][[2]][[2]] <- reg[[1]][[2]][[2]] * (1 / ref_scale)
     }
 
+    # the mapping is estimated on rotated and flipped/flopped images, these
+    # are folded into the mapping, which then maps the query image to the
+    # reference image as they are
+    query_info <- getImageInfo(query_image)
+    ref_info <- getImageInfo(ref_image)
+    reg[[1]] <- foldTransformations(
+      reg[[1]],
+      query_mat = getTransformationMatrix(query_info$width, query_info$height,
+                                          rotate_query, flipflop_query),
+      ref_mat = getTransformationMatrix(ref_info$width, ref_info$height,
+                                        rotate_ref, flipflop_ref)
+    )
+
     # run SimpleITK or LDDMM as fine registration
     if(.is_fine_nonrigid(nonrigid) &&
        grepl("Non-Rigid", input$Method)){
@@ -4585,26 +4412,6 @@ computeAutomatedPairwiseTransform <- function(
           cur_map[2]
         )]] ==
           "Yes",
-        flipflop_query = input[[paste0(
-          "flipflop_",
-          query_label,
-          "_image",
-          cur_map[1]
-        )]],
-        flipflop_ref = input[[paste0(
-          "flipflop_",
-          ref_label,
-          "_image",
-          cur_map[2]
-        )]],
-        rotate_query = input[[paste0(
-          "rotate_",
-          query_label,
-          "_image",
-          cur_map[1]
-        )]],
-        rotate_ref = input[[paste0(
-          "rotate_", ref_label, "_image", cur_map[2])]],
         initial_mapping = list(reg[[1]]), 
         compute_accuracy = compute_accuracy, 
         nthreads = nthreads
@@ -4816,10 +4623,8 @@ getRcppAutomatedRegistration <- function(
 #' @param query_image query image
 #' @param invert_query invert query image
 #' @param invert_ref invert reference image
-#' @param flipflop_query flip or flop the query image
-#' @param flipflop_ref flip or flop the reference image
-#' @param rotate_query rotation of query image
-#' @param rotate_ref rotation of reference image
+#' @param initial_mapping the coarse mapping, from the query image to the
+#' reference image as they are (rotations and flips/flops are a part of it)
 #' @param compute_accuracy Should accuracy metrics be computed ? 
 #' 
 #' @importFrom magick as_EBImage image_read
@@ -4831,10 +4636,6 @@ getSimpleITKAutomatedRegistration <- function(
     query_image,
     invert_query = FALSE,
     invert_ref = FALSE,
-    flipflop_query = "None",
-    flipflop_ref = "None",
-    rotate_query = "0",
-    rotate_ref = "0",
     initial_mapping = NULL, 
     compute_accuracy = TRUE,
     nthreads = -1
@@ -4852,10 +4653,6 @@ getSimpleITKAutomatedRegistration <- function(
     query_image = query_image,
     invert_query = invert_query,
     invert_ref = invert_ref,
-    flipflop_query = flipflop_query,
-    flipflop_ref = flipflop_ref,
-    rotate_query = rotate_query,
-    rotate_ref = rotate_ref,
     initial_mapping = initial_mapping,
     compute_accuracy = compute_accuracy
   )
@@ -4934,9 +4731,10 @@ getSimpleITKAutomatedRegistration <- function(
 #' .prepareFineRegistration
 #'
 #' Prepare the images of a fine (non-rigid) registration that follows a coarse
-#' one: both images are rotated, flipped/flopped and negated, the query image
-#' is warped with the coarse mapping, and the overlap mask and the accuracy of
-#' the coarse alignment are computed
+#' one: both images are negated (if asked), the query image is warped with the
+#' coarse mapping onto the reference image as it is (rotations and
+#' flips/flops are a part of the mapping), and the overlap mask and the
+#' accuracy of the coarse alignment are computed
 #'
 #' @noRd
 .prepareFineRegistration <- function(
@@ -4944,32 +4742,16 @@ getSimpleITKAutomatedRegistration <- function(
     query_image,
     invert_query = FALSE,
     invert_ref = FALSE,
-    flipflop_query = "None",
-    flipflop_ref = "None",
-    rotate_query = "0",
-    rotate_ref = "0",
     initial_mapping = NULL,
     compute_accuracy = TRUE
 ){
-  # initial mapping
-  ref_image <- rotateImage(ref_image, as.numeric(rotate_ref))
-  if (flipflop_ref == "Flip") {
-    ref_image <- flipImage(ref_image)
-  } else if (flipflop_ref == "Flop") {
-    ref_image <- flopImage(ref_image)
-  }
+  # negate images
   if(invert_ref)
     ref_image <- negateImage(ref_image)
   if (inherits(ref_image, "ImageArray")) {
     ref_image <- DelayedArray::realize(ref_image)
     ref_image <- array(as.raw(ref_image), dim = dim(ref_image))
     ref_image <- magick::image_read(ref_image)
-  }
-  query_image <- rotateImage(query_image, as.numeric(rotate_query))
-  if (flipflop_query == "Flip") {
-    query_image <- flipImage(query_image)
-  } else if (flipflop_query == "Flop") {
-    query_image <- flopImage(query_image)
   }
   if(invert_query)
     query_image <- negateImage(query_image)
@@ -5095,10 +4877,6 @@ getLDDMMAutomatedRegistration <- function(
     query_image,
     invert_query = FALSE,
     invert_ref = FALSE,
-    flipflop_query = "None",
-    flipflop_ref = "None",
-    rotate_query = "0",
-    rotate_ref = "0",
     initial_mapping = NULL,
     compute_accuracy = TRUE,
     nthreads = -1,
@@ -5116,10 +4894,6 @@ getLDDMMAutomatedRegistration <- function(
     query_image = query_image,
     invert_query = invert_query,
     invert_ref = invert_ref,
-    flipflop_query = flipflop_query,
-    flipflop_ref = flipflop_ref,
-    rotate_query = rotate_query,
-    rotate_ref = rotate_ref,
     initial_mapping = initial_mapping,
     compute_accuracy = compute_accuracy
   )
@@ -5311,8 +5085,6 @@ getNonInteractiveRegistration <- function(
         registration_mapping_list,
         register_ind,
         centre,
-        input = mapping_parameters,
-        reg_mode = ifelse(mapping_parameters$automatictag, "auto", "manual"),
         image_list = image_list,
         raster_list = raster_list
       )

@@ -479,3 +479,93 @@ test_that("registeration with rasterization non-rigid lddmm", {
                              mapping_parameters = mapping_parameters_landmarks,
                              interactive = FALSE)
 })
+
+test_that("rotations and flips/flops of images are folded into the mapping", {
+
+  # the matrices do what the rotations and flips/flops of images do, a
+  # grayscale image as warpImage returns the channels in reverse order
+  set.seed(1)
+  w <- 37
+  h <- 23
+  img <- magick::image_read(array(rep(as.raw(sample(0:255, w * h, replace = TRUE)), each = 3),
+                                  c(3, w, h)))
+  for (r in c(0, 90, 180, 270)) {
+    for (f in c("None", "Flip", "Flop")) {
+      expected <- magick::image_rotate(img, r)
+      if (f == "Flip") expected <- magick::image_flip(expected)
+      if (f == "Flop") expected <- magick::image_flop(expected)
+      mat <- VoltRon:::getTransformationMatrix(w, h, r, f)
+      for (m in list(mat[1:2, ], mat)) {
+        warped <- warpImage(expected, img, list(list(m, NULL)))
+        expect_equal(as.integer(magick::image_data(warped)),
+                     as.integer(magick::image_data(expected)))
+      }
+    }
+  }
+
+  # the folded mapping, of the images as they are, moves points as the mapping
+  # of the rotated and flipped/flopped images, also with the landmarks of a TPS
+  hom <- function(p, M) {
+    p <- cbind(p, 1) %*% t(M)
+    p[, 1:2] / p[, 3]
+  }
+  mat_query <- VoltRon:::getTransformationMatrix(60, 40, 90, "Flop")
+  mat_ref <- VoltRon:::getTransformationMatrix(50, 70, 270, "Flip")
+  ref_pts <- cbind(runif(15, 0, 69), runif(15, 0, 49))
+  query_pts <- ref_pts + matrix(rnorm(30, 0, 1.5), ncol = 2)
+  pts <- cbind(runif(50, 0, 59), runif(50, 0, 39))
+  for (mapping in list(list(rbind(c(1.05, 0.05, 3), c(-0.04, 0.95, -2)), NULL),
+                       list(rbind(c(1, 0.1, 3), c(0, 1, -2), c(1e-4, 0, 1)), NULL),
+                       list(rbind(c(1.05, 0.05, 3), c(-0.04, 0.95, -2)),
+                            list(ref_pts, query_pts)))) {
+    folded <- VoltRon:::foldTransformations(mapping, mat_query, mat_ref)
+    expect_equal(dim(folded[[1]]), dim(mapping[[1]]))
+    expected <- hom(VoltRon:::applyRcppMapping(hom(pts, mat_query), list(mapping), 1),
+                    solve(mat_ref))
+    expect_equal(VoltRon:::applyRcppMapping(pts, list(folded), 1), expected,
+                 tolerance = 1e-4, ignore_attr = TRUE)
+  }
+
+  # registering a dataset onto itself gives the identity, whatever the
+  # rotations and flips/flops of the images (the image is not a square)
+  data("xenium_data")
+  coords <- vrCoordinates(xenium_data)[, c("x", "y")]
+  original <- as.integer(magick::image_data(vrImages(xenium_data), "gray"))
+  mapping_parameters$Method <- "Affine"
+  for (trans in list(c("90", "None", "0", "None"), c("270", "Flop", "90", "Flip"))) {
+    mapping_parameters$rotate_query_image2 <- trans[1]
+    mapping_parameters$flipflop_query_image2 <- trans[2]
+    mapping_parameters$rotate_ref_image1 <- trans[3]
+    mapping_parameters$flipflop_ref_image1 <- trans[4]
+    reg <- registerSpatialData(reference_spatdata = xenium_data,
+                               query_spatdata = xenium_data,
+                               mapping_parameters = mapping_parameters,
+                               interactive = FALSE)
+    registered <- vrCoordinates(reg$registered_spat[[2]])[rownames(coords), c("x", "y")]
+    expect_lt(max(sqrt(rowSums((registered - coords)^2))), 1)
+    registered_image <- as.integer(magick::image_data(vrImages(reg$registered_spat[[2]]), "gray"))
+    expect_lt(mean(abs(registered_image - original)), 2)
+  }
+})
+
+test_that("manual registration moves points as the landmarks", {
+
+  # get data
+  data("xenium_data")
+
+  # the landmarks of the query are those of the reference moved by (30, 50)
+  mapping_parameters$automatictag <- FALSE
+  mapping_parameters$Method <- "Affine"
+  ref <- dplyr::tibble(KeyPoint = 1:4, x = c(100, 500, 120, 480), y = c(100, 120, 400, 420))
+  query <- ref
+  query$x <- query$x + 30
+  query$y <- query$y + 50
+  mapping_parameters$keypoints <- list(`1-2` = list(ref = ref, query = query))
+  reg <- registerSpatialData(reference_spatdata = xenium_data,
+                             query_spatdata = xenium_data,
+                             mapping_parameters = mapping_parameters,
+                             interactive = FALSE)
+  coords <- vrCoordinates(xenium_data)[, c("x", "y")]
+  registered <- vrCoordinates(reg$registered_spat[[2]])[rownames(coords), c("x", "y")]
+  expect_equal(unname(colMeans(registered - coords)), c(-30, -50), tolerance = 1e-4)
+})
