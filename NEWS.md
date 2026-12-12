@@ -7,7 +7,12 @@
     Mapping for observations are defined using `SimpleITK::InvertDisplacementFieldImageFilter` (#311).
 -   Added `importMERFISH` function for importing Vizgen MERSCOPE (MERFISH) data. Cell boundaries are 
     detected automatically as either a single parquet file or a folder of HDF5 files, and 
-    both cell boundaries (`import_segments`) and transcripts (`import_molecules`) are optional (#313)
+    both cell boundaries (`import_segments`) and transcripts (`import_molecules`) are optional (#313).
+-   Added `"LDDMM (RSTalign)"` (experimental) as a non-rigid (fine) registration method in 
+    `registerSpatialData` for aligning points only. It runs the LDDMM engine of 
+    [STalign](https://github.com/JEFworks-Lab/STalign) as implemented in the 
+    [RSTalign](https://github.com/BIMSBbioinfo/RSTalign) package (a suggested package) after the 
+    coarse alignment (#316).
     
 # VoltRon 0.3.3
 
