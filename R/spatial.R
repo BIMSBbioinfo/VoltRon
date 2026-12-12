@@ -203,9 +203,13 @@ getSpatialNeighbors <- function(
 #' @param num.sim the number of simulations
 #' @param seed seed
 #' @param verbose verbose
+#' @param combine.assays if TRUE, a single test is conducted across all assays (e.g. fields of view). 
+#' Neighborhoods are found within each assay (or each set of connected assays, see \link{getSpatialNeighbors}), 
+#' labels are permuted within each assay, and the number of neighbors of each pair of groups is summed 
+#' across assays before calculating statistics. If FALSE (default), each assay is tested separately.
 #'
 #' @export
-vrNeighbourhoodEnrichment <- function(object, assay = NULL, group.by = NULL, graph.type = "delaunay", num.sim = 1000, seed = 1, verbose = TRUE){
+vrNeighbourhoodEnrichment <- function(object, assay = NULL, group.by = NULL, graph.type = "delaunay", num.sim = 1000, seed = 1, verbose = TRUE, combine.assays = FALSE){
 
   # set the seed
   set.seed(seed)
@@ -232,6 +236,32 @@ vrNeighbourhoodEnrichment <- function(object, assay = NULL, group.by = NULL, gra
   # get assay connectivity 
   assay_names_connected <- getBlockConnectivity(object, assay = assay_names)
 
+  # test combined across all assays
+  if(combine.assays){
+    all_assays <- unlist(assay_names_connected)
+    if(verbose)
+      message("Testing Neighborhood Enrichment of '", 
+              paste(group.by, collapse = ", ") ,"' combined across '", 
+              paste(all_assays, collapse = ", "), "'")
+    res <- vrNeighbourhoodEnrichmentSingle(
+      object,
+      blocks = assay_names_connected,
+      group.by = group.by,
+      graph.type = graph.type,
+      num.sim = num.sim,
+      seed = seed,
+      verbose = verbose
+    )
+    return(
+      data.frame(
+        res,
+        AssayID = paste(all_assays, collapse = ","),
+        Sample = paste(unique(sample.metadata[all_assays, "Sample"]), collapse = ","),
+        row.names = NULL
+      )
+    )
+  }
+  
   # test for each assay
   neigh_results <- list()
   for(assy in assay_names_connected){
@@ -244,7 +274,8 @@ vrNeighbourhoodEnrichment <- function(object, assay = NULL, group.by = NULL, gra
               paste(assy, collapse = ", "), "'")
     object_subset <- subsetVoltRon(object, assays = assy)
     res <- vrNeighbourhoodEnrichmentSingle(
-      object_subset,
+      object,
+      blocks = list(assy),
       group.by = group.by,
       graph.type = graph.type,
       num.sim = num.sim,
@@ -270,10 +301,13 @@ vrNeighbourhoodEnrichment <- function(object, assay = NULL, group.by = NULL, gra
 
 #' vrNeighbourhoodEnrichmentSingle
 #'
-#' Conduct Neighborhood enrichment test for pairs of clusters for a vrAssay
+#' Conduct Neighborhood enrichment test for pairs of clusters for one or more blocks of assays. 
+#' Labels are permuted within each block and the number of neighbors are summed across blocks.
 #'
 #' @param object a VoltRon object
-#' @param group.by a column from metadata to seperate spatial points
+#' @param blocks a list of character vectors of assay names, each a set of connected assays 
+#' with a spatial neighborhood graph, see \link{getBlockConnectivity}
+#' @param group.by a column from metadata to seperate spatial points, or a list of columns named by assays
 #' @param graph.type the type of graph to determine spatial neighborhood
 #' @param num.sim the number of simulations
 #' @param seed seed
@@ -285,6 +319,7 @@ vrNeighbourhoodEnrichment <- function(object, assay = NULL, group.by = NULL, gra
 #' @noRd
 vrNeighbourhoodEnrichmentSingle <- function(
     object,
+    blocks,
     group.by = NULL,
     graph.type = "delaunay",
     num.sim = 1000,
@@ -294,51 +329,65 @@ vrNeighbourhoodEnrichmentSingle <- function(
   # set the seed
   set.seed(seed)
   
-  # check groups
-  if(!is.list(group.by)){
-    group.by <- list(group.by)
-    names(group.by) <- vrAssayNames(object)
-  }
-  
-  # get groups
-  grp <- NULL
-  for(assy in names(group.by)){
-    metadata <- Metadata(object, assay = assy)
-    if(group.by[[assy]] %in% colnames(metadata)){
-      cur_grp <- metadata[[group.by[[assy]]]]
-      if("id" %in% colnames(metadata)){
-        names(cur_grp) <- as.vector(metadata$id)
+  # get neighbor pairs and groups for each block
+  from_ids <- to_ids <- grp <- vector("list", length(blocks))
+  block_start <- 0L
+  for(i in seq_along(blocks)){
+    
+    # get groups
+    blk_assays <- blocks[[i]]
+    if(is.list(group.by))
+      blk_assays <- intersect(blk_assays, names(group.by))
+    if(length(blk_assays) == 0)
+      stop("'group.by' is not defined for '", paste(blocks[[i]], collapse = ", "), "'")
+    cur_grp <- NULL
+    for(assy in blk_assays){
+      cur_group.by <- if(is.list(group.by)) group.by[[assy]] else group.by
+      metadata <- Metadata(object, assay = assy)
+      if(cur_group.by %in% colnames(metadata)){
+        assay_grp <- metadata[[cur_group.by]]
+        if(is.factor(assay_grp))
+          assay_grp <- as.character(assay_grp)
+        if("id" %in% colnames(metadata)){
+          names(assay_grp) <- as.vector(metadata$id)
+        } else {
+          names(assay_grp) <- rownames(metadata) 
+        }
       } else {
-        names(cur_grp) <- rownames(metadata) 
-      }
-    } else {
-      stop("'", group.by[[assy]], "' is not available in metadata!")
-    } 
-    grp <- c(grp, cur_grp)
+        stop("'", cur_group.by, "' is not available in metadata!")
+      } 
+      cur_grp <- c(cur_grp, assay_grp)
+    }
+    
+    # get graph and neighborhood
+    if(verbose)
+      message("Getting Neighborhood graph of '", paste(blk_assays, collapse = ", "), "' ...")
+    graphx <- vrGraph(object, graph.type = graph.type, assay = blk_assays)
+    vertex_names <- igraph::V(graphx)$name
+    neighbors_graph <- igraph::neighborhood(graphx, nodes = vertex_names)
+    
+    # neighbor pairs as 0-based vertex indices (each point is also its own neighbor)
+    offset <- block_start[i]
+    from_ids[[i]] <- rep(seq_along(vertex_names), lengths(neighbors_graph)) - 1L + offset
+    to_ids[[i]] <- as.integer(unlist(neighbors_graph)) - 1L + offset
+    grp[[i]] <- cur_grp[vertex_names]
+    block_start <- c(block_start, offset + length(vertex_names))
   }
-  
-  # get graph and neighborhood
-  if(verbose)
-    message("Getting Neighborhood graph ...")
-  graphx <- vrGraph(object, graph.type = graph.type, assay = names(group.by))
-  vertex_names <- igraph::V(graphx)$name
-  neighbors_graph <- igraph::neighborhood(graphx, nodes = vertex_names)
-  
-  # neighbor pairs as 0-based vertex indices (each point is also its own neighbor)
-  from_ids <- rep(seq_along(vertex_names), lengths(neighbors_graph)) - 1L
-  to_ids <- as.integer(unlist(neighbors_graph)) - 1L
+  from_ids <- unlist(from_ids)
+  to_ids <- unlist(to_ids)
+  grp <- unlist(grp, use.names = FALSE)
   
   # groups as 0-based integer codes
-  grp <- grp[vertex_names]
   grp_levels <- sort(unique(grp), na.last = TRUE)
   grp_codes <- match(grp, grp_levels) - 1L
   n_groups <- length(grp_levels)
   
-  # count neighbor pairs of groups for observed and permuted labels (C++)
+  # count neighbor pairs of groups for observed and permuted labels (C++), 
+  # labels are permuted within each block, counts are summed across blocks
   if(verbose)
     message("Permute labels and count neighbors ...")
   perm <- neighbourhood_enrichment_perm(from_ids, to_ids, grp_codes, 
-                                        n_groups, num.sim)
+                                        n_groups, num.sim, block_start)
   
   # get statistics
   if(verbose)

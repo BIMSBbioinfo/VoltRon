@@ -5,6 +5,11 @@
     Permutations where a pair of groups has no neighbors are now counted as zero (previously dropped), 
     and FDR adjustment is done across all pairs of groups instead of within each `from_value`. 
     Results for the same seed differ from earlier versions.
+-   `vrNeighbourhoodEnrichment(..., combine.assays = TRUE)` conducts a single neighborhood enrichment 
+    test across all assays (e.g. fields of view): neighborhoods are found within each assay, labels are 
+    permuted within each assay, and neighbor counts are summed across assays before calculating statistics.
+-   `vrNeighbourhoodEnrichment` now uses only the `group.by` entries of the tested assays when 
+    `group.by` is a list, and factor columns are tested by their labels instead of integer codes.
 
 # VoltRon 0.4.0
 

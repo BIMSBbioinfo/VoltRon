@@ -37,8 +37,8 @@ generateOverlapMask <- function(dsize, trans_mat, ssize) {
     .Call('_VoltRon_generateOverlapMask', PACKAGE = 'VoltRon', dsize, trans_mat, ssize)
 }
 
-neighbourhood_enrichment_perm <- function(from, to, labels, n_groups, num_sim) {
-    .Call('_VoltRon_neighbourhood_enrichment_perm', PACKAGE = 'VoltRon', from, to, labels, n_groups, num_sim)
+neighbourhood_enrichment_perm <- function(from, to, labels, n_groups, num_sim, block_start) {
+    .Call('_VoltRon_neighbourhood_enrichment_perm', PACKAGE = 'VoltRon', from, to, labels, n_groups, num_sim, block_start)
 }
 
 .rasterize <- function(x, y, w, X, Y, dx, blur, windowing, wavelet) {

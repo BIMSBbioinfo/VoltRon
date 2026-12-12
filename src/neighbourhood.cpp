@@ -4,16 +4,19 @@
 
 /* Permutation test for neighbourhood enrichment of pairs of groups (labels).
  *
- * from, to : 0-based vertex indices of directed neighbour pairs
- * labels   : 0-based group code of each vertex
- * n_groups : number of groups
- * num_sim  : number of label permutations
+ * from, to    : 0-based vertex indices of directed neighbour pairs
+ * labels      : 0-based group code of each vertex
+ * n_groups    : number of groups
+ * num_sim     : number of label permutations
+ * block_start : 0-based start of each block of vertices (e.g. assays, FOVs),
+ *               plus length(labels) at the end; vertices are ordered by block
  *
  * Neighbour pairs are counted for every (from group, to group) combination,
- * once for the observed labels and once per permutation. Only running totals
- * are kept, never the permuted labels themselves. Labels are shuffled in place
- * with a Fisher-Yates shuffle driven by R's RNG, so set.seed() makes results
- * reproducible.
+ * once for the observed labels and once per permutation, summed over all
+ * blocks. Labels are shuffled only within each block, so every block keeps
+ * its own group composition. Only running totals are kept, never the permuted
+ * labels themselves. Labels are shuffled in place with a Fisher-Yates shuffle
+ * driven by R's RNG, so set.seed() makes results reproducible.
  *
  * Returns n_groups x n_groups matrices (rows: from group, columns: to group):
  *   obs       observed number of neighbour pairs
@@ -25,7 +28,8 @@
 Rcpp::List neighbourhood_enrichment_perm(const Rcpp::IntegerVector& from,
                                          const Rcpp::IntegerVector& to,
                                          const Rcpp::IntegerVector& labels,
-                                         int n_groups, int num_sim) {
+                                         int n_groups, int num_sim,
+                                         const Rcpp::IntegerVector& block_start) {
   const R_xlen_t n_pairs = from.size();
   const int n = labels.size();
   if (to.size() != n_pairs)
@@ -34,6 +38,13 @@ Rcpp::List neighbourhood_enrichment_perm(const Rcpp::IntegerVector& from,
     Rcpp::stop("'n_groups' should be positive");
   if (num_sim < 1)
     Rcpp::stop("'num_sim' should be positive");
+  const int n_blocks = block_start.size() - 1;
+  if (n_blocks < 1 || block_start[0] != 0 || block_start[n_blocks] != n)
+    Rcpp::stop("'block_start' should start with 0 and end with length(labels)");
+  for (int b = 0; b < n_blocks; b++) {
+    if (block_start[b + 1] < block_start[b])
+      Rcpp::stop("'block_start' should be non-decreasing");
+  }
 
   const int* f = from.begin();
   const int* t = to.begin();
@@ -62,11 +73,14 @@ Rcpp::List neighbourhood_enrichment_perm(const Rcpp::IntegerVector& from,
   count_pairs();
   for (size_t k = 0; k < n_cells; k++) obs[k] = (double) count[k];
 
-  // permutations
+  // permutations, labels shuffled within each block
   for (int s = 0; s < num_sim; s++) {
-    for (int i = n - 1; i > 0; i--) {
-      int j = (int) (R::unif_rand() * (i + 1));
-      std::swap(lab[i], lab[j]);
+    for (int b = 0; b < n_blocks; b++) {
+      const int start = block_start[b];
+      for (int i = block_start[b + 1] - 1; i > start; i--) {
+        int j = start + (int) (R::unif_rand() * (i - start + 1));
+        std::swap(lab[i], lab[j]);
+      }
     }
     count_pairs();
     for (size_t k = 0; k < n_cells; k++) {

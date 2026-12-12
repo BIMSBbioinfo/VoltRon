@@ -174,38 +174,91 @@ test_that("neighborhood analysis", {
 })
 
 test_that("neighborhood enrichment permutation kernel", {
-
-  # path graph, both directions, with random labels
+  
+  # two path graphs (blocks), both directions, with random labels
   set.seed(1)
   n <- 30; K <- 3; num_sim <- 20
-  from <- c(0:(n-2), 1:(n-1))
-  to <- c(1:(n-1), 0:(n-2))
+  block_start <- c(0L, 12L, 30L)
+  from <- c(0:10, 1:11, 12:28, 13:29)
+  to <- c(1:11, 0:10, 13:29, 12:28)
   lab <- sample(0:(K-1), n, replace = TRUE)
-  set.seed(2)
-  res <- neighbourhood_enrichment_perm(from, to, lab, K, num_sim)
-
-  # reference in R, same Fisher-Yates shuffle with R's RNG
   count_pairs <- function(l) matrix(as.numeric(tabulate(l[from + 1] + K * l[to + 1] + 1, K * K)), K, K)
   obs <- count_pairs(lab)
-  set.seed(2)
-  l <- lab
-  sims <- vector("list", num_sim)
-  for (s in seq_len(num_sim)) {
-    for (i in (n - 1):1) {
-      j <- floor(runif(1) * (i + 1))
-      tmp <- l[i + 1]; l[i + 1] <- l[j + 1]; l[j + 1] <- tmp
+  
+  # reference in R, same Fisher-Yates shuffle with R's RNG, within each block
+  ref_perm <- function(bs) {
+    l <- lab
+    sims <- vector("list", num_sim)
+    for (s in seq_len(num_sim)) {
+      for (b in seq_len(length(bs) - 1)) {
+        start <- bs[b]
+        if (bs[b + 1] - start < 2) next
+        for (i in (bs[b + 1] - 1):(start + 1)) {
+          j <- start + floor(runif(1) * (i - start + 1))
+          tmp <- l[i + 1]; l[i + 1] <- l[j + 1]; l[j + 1] <- tmp
+        }
+      }
+      sims[[s]] <- count_pairs(l)
     }
-    sims[[s]] <- count_pairs(l)
+    sims
   }
-  expect_equal(res$obs, obs)
-  expect_equal(res$sim_mean, Reduce(`+`, sims) / num_sim)
-  expect_equal(res$n_greater, Reduce(`+`, lapply(sims, function(x) 1 * (x > obs))))
-  expect_equal(res$n_less, Reduce(`+`, lapply(sims, function(x) 1 * (x < obs))))
-
+  
+  # one block (all points) and two blocks
+  for (bs in list(c(0L, n), block_start)) {
+    set.seed(2)
+    res <- neighbourhood_enrichment_perm(from, to, lab, K, num_sim, bs)
+    set.seed(2)
+    sims <- ref_perm(bs)
+    expect_equal(res$obs, obs)
+    expect_equal(res$sim_mean, Reduce(`+`, sims) / num_sim)
+    expect_equal(res$n_greater, Reduce(`+`, lapply(sims, function(x) 1 * (x > obs))))
+    expect_equal(res$n_less, Reduce(`+`, lapply(sims, function(x) 1 * (x < obs))))
+  }
+  
+  # labels stay in their block: one label per block never changes counts
+  lab2 <- c(rep(0L, 12), rep(1L, 18))
+  res2 <- neighbourhood_enrichment_perm(from, to, lab2, 2L, num_sim, block_start)
+  expect_equal(res2$sim_mean, res2$obs)
+  expect_true(all(res2$n_greater == 0 & res2$n_less == 0))
+  
   # wrong inputs
-  expect_error(neighbourhood_enrichment_perm(from, to, lab, 2L, num_sim))
-  expect_error(neighbourhood_enrichment_perm(from, to + 1L, lab, K, num_sim))
-  expect_error(neighbourhood_enrichment_perm(from, to, c(lab[-1], NA), K, num_sim))
+  expect_error(neighbourhood_enrichment_perm(from, to, lab, 2L, num_sim, block_start))
+  expect_error(neighbourhood_enrichment_perm(from, to + 1L, lab, K, num_sim, block_start))
+  expect_error(neighbourhood_enrichment_perm(from, to, c(lab[-1], NA), K, num_sim, block_start))
+  expect_error(neighbourhood_enrichment_perm(from, to, lab, K, num_sim, c(0L, 12L)))
+  expect_error(neighbourhood_enrichment_perm(from, to, lab, K, num_sim, c(0L, 20L, 12L, 30L)))
+})
+
+test_that("neighborhood analysis combined across assays", {
+  
+  # data, two assays (FOVs)
+  data("xenium_data")
+  xenium_data2 <- xenium_data
+  xenium_data2$Sample <- "Sample2"
+  merged_data <- merge(xenium_data, xenium_data2, verbose = FALSE)
+  merged_data <- getSpatialNeighbors(merged_data, method = "delaunay", verbose = FALSE)
+  
+  # per assay
+  results <- vrNeighbourhoodEnrichment(merged_data, group.by = "clusters", verbose = FALSE)
+  expect_equal(sort(unique(results$AssayID)), c("Assay1", "Assay2"))
+  res1 <- results[results$AssayID == "Assay1", ]
+  
+  # combined across assays
+  results_comb <- vrNeighbourhoodEnrichment(merged_data, group.by = "clusters", verbose = FALSE, 
+                                            combine.assays = TRUE)
+  expect_equal(unique(results_comb$AssayID), "Assay1,Assay2")
+  expect_equal(unique(results_comb$Sample), "XeniumR1,Sample2")
+  key1 <- paste(res1$from_value, res1$to_value)
+  key_comb <- paste(results_comb$from_value, results_comb$to_value)
+  expect_setequal(key_comb, key1)
+  expect_equal(results_comb$n_from[match(key1, key_comb)], 2 * res1$n_from)
+  expect_true(all(results_comb$p_assoc + results_comb$p_segreg <= 1))
+  
+  # combined test of one assay is the per assay test
+  results_one <- vrNeighbourhoodEnrichment(merged_data, assay = "Assay1", group.by = "clusters", 
+                                           verbose = FALSE, combine.assays = TRUE)
+  cols <- c("from_value", "to_value", "p_assoc", "p_segreg", "value", "p_assoc_adj", "p_segreg_adj", "n_from", "n_to")
+  expect_equal(results_one[, cols], res1[, cols], ignore_attr = TRUE)
 })
 
 test_that("multi assay neigh. analysis", {
