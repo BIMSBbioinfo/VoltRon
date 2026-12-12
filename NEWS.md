@@ -13,6 +13,11 @@
     [STalign](https://github.com/JEFworks-Lab/STalign) as implemented in the 
     [RSTalign](https://github.com/BIMSBbioinfo/RSTalign) package (a suggested package) after the 
     coarse alignment (#316).
+-   `vrNeighbourhoodEnrichment` now counts neighbors of label permutations in C++, without storing 
+    the permutations (~60x faster on `xenium_data`, minutes to seconds on large datasets). 
+    Permutations where a pair of groups has no neighbors are now counted as zero (previously dropped), 
+    and FDR adjustment is done across all pairs of groups instead of within each `from_value`. 
+    Results for the same seed differ from earlier versions.
     
 # VoltRon 0.3.3
 

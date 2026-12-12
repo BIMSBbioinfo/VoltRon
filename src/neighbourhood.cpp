@@ -1,0 +1,93 @@
+#include <Rcpp.h>
+#include <vector>
+#include <algorithm>
+
+/* Permutation test for neighbourhood enrichment of pairs of groups (labels).
+ *
+ * from, to : 0-based vertex indices of directed neighbour pairs
+ * labels   : 0-based group code of each vertex
+ * n_groups : number of groups
+ * num_sim  : number of label permutations
+ *
+ * Neighbour pairs are counted for every (from group, to group) combination,
+ * once for the observed labels and once per permutation. Only running totals
+ * are kept, never the permuted labels themselves. Labels are shuffled in place
+ * with a Fisher-Yates shuffle driven by R's RNG, so set.seed() makes results
+ * reproducible.
+ *
+ * Returns n_groups x n_groups matrices (rows: from group, columns: to group):
+ *   obs       observed number of neighbour pairs
+ *   sim_mean  mean number of neighbour pairs over permutations
+ *   n_greater number of permutations with more pairs than observed
+ *   n_less    number of permutations with fewer pairs than observed
+ */
+// [[Rcpp::export]]
+Rcpp::List neighbourhood_enrichment_perm(const Rcpp::IntegerVector& from,
+                                         const Rcpp::IntegerVector& to,
+                                         const Rcpp::IntegerVector& labels,
+                                         int n_groups, int num_sim) {
+  const R_xlen_t n_pairs = from.size();
+  const int n = labels.size();
+  if (to.size() != n_pairs)
+    Rcpp::stop("'from' and 'to' should have the same length");
+  if (n_groups < 1)
+    Rcpp::stop("'n_groups' should be positive");
+  if (num_sim < 1)
+    Rcpp::stop("'num_sim' should be positive");
+
+  const int* f = from.begin();
+  const int* t = to.begin();
+  for (R_xlen_t e = 0; e < n_pairs; e++) {
+    if (f[e] < 0 || f[e] >= n || t[e] < 0 || t[e] >= n)
+      Rcpp::stop("neighbour indices should be between 0 and length(labels) - 1");
+  }
+  std::vector<int> lab(labels.begin(), labels.end());
+  for (int i = 0; i < n; i++) {
+    if (lab[i] < 0 || lab[i] >= n_groups) // also catches NA (INT_MIN)
+      Rcpp::stop("labels should be between 0 and n_groups - 1");
+  }
+
+  const size_t n_cells = (size_t) n_groups * n_groups;
+  std::vector<R_xlen_t> count(n_cells);
+  std::vector<double> obs(n_cells), sim_sum(n_cells, 0.0),
+      n_greater(n_cells, 0.0), n_less(n_cells, 0.0);
+
+  auto count_pairs = [&]() {
+    std::fill(count.begin(), count.end(), 0);
+    for (R_xlen_t e = 0; e < n_pairs; e++)
+      count[lab[f[e]] + (size_t) n_groups * lab[t[e]]]++;
+  };
+
+  // observed
+  count_pairs();
+  for (size_t k = 0; k < n_cells; k++) obs[k] = (double) count[k];
+
+  // permutations
+  for (int s = 0; s < num_sim; s++) {
+    for (int i = n - 1; i > 0; i--) {
+      int j = (int) (R::unif_rand() * (i + 1));
+      std::swap(lab[i], lab[j]);
+    }
+    count_pairs();
+    for (size_t k = 0; k < n_cells; k++) {
+      const double c = (double) count[k];
+      sim_sum[k] += c;
+      if (c > obs[k]) n_greater[k]++;
+      else if (c < obs[k]) n_less[k]++;
+    }
+    if (s % 10 == 0) Rcpp::checkUserInterrupt();
+  }
+
+  Rcpp::NumericMatrix obs_m(n_groups, n_groups), mean_m(n_groups, n_groups),
+      greater_m(n_groups, n_groups), less_m(n_groups, n_groups);
+  for (size_t k = 0; k < n_cells; k++) {
+    obs_m[k] = obs[k];
+    mean_m[k] = sim_sum[k] / num_sim;
+    greater_m[k] = n_greater[k];
+    less_m[k] = n_less[k];
+  }
+  return Rcpp::List::create(Rcpp::Named("obs") = obs_m,
+                            Rcpp::Named("sim_mean") = mean_m,
+                            Rcpp::Named("n_greater") = greater_m,
+                            Rcpp::Named("n_less") = less_m);
+}

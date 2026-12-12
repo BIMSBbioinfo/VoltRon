@@ -162,6 +162,50 @@ test_that("neighborhood analysis", {
   xenium_data <- getSpatialNeighbors(xenium_data, method = "delaunay", verbose = FALSE)
   results <- vrNeighbourhoodEnrichment(xenium_data, group.by = "clusters", graph.type = "delaunay", verbose = FALSE)
   expect_error(results <- vrNeighbourhoodEnrichment(xenium_data, group.by = "clusters2", graph.type = "delaunay", verbose = FALSE))
+  expect_true(all(c("from_value", "to_value", "p_assoc", "p_segreg", "value",
+                    "p_assoc_adj", "p_segreg_adj", "n_from", "n_to") %in% colnames(results)))
+  expect_true(all(results$p_assoc >= 0 & results$p_assoc <= 1))
+  expect_true(all(results$p_segreg >= 0 & results$p_segreg <= 1))
+  expect_true(all(results$p_assoc + results$p_segreg <= 1))
+
+  # reproducible with the same seed
+  results2 <- vrNeighbourhoodEnrichment(xenium_data, group.by = "clusters", graph.type = "delaunay", verbose = FALSE)
+  expect_identical(results, results2)
+})
+
+test_that("neighborhood enrichment permutation kernel", {
+
+  # path graph, both directions, with random labels
+  set.seed(1)
+  n <- 30; K <- 3; num_sim <- 20
+  from <- c(0:(n-2), 1:(n-1))
+  to <- c(1:(n-1), 0:(n-2))
+  lab <- sample(0:(K-1), n, replace = TRUE)
+  set.seed(2)
+  res <- neighbourhood_enrichment_perm(from, to, lab, K, num_sim)
+
+  # reference in R, same Fisher-Yates shuffle with R's RNG
+  count_pairs <- function(l) matrix(as.numeric(tabulate(l[from + 1] + K * l[to + 1] + 1, K * K)), K, K)
+  obs <- count_pairs(lab)
+  set.seed(2)
+  l <- lab
+  sims <- vector("list", num_sim)
+  for (s in seq_len(num_sim)) {
+    for (i in (n - 1):1) {
+      j <- floor(runif(1) * (i + 1))
+      tmp <- l[i + 1]; l[i + 1] <- l[j + 1]; l[j + 1] <- tmp
+    }
+    sims[[s]] <- count_pairs(l)
+  }
+  expect_equal(res$obs, obs)
+  expect_equal(res$sim_mean, Reduce(`+`, sims) / num_sim)
+  expect_equal(res$n_greater, Reduce(`+`, lapply(sims, function(x) 1 * (x > obs))))
+  expect_equal(res$n_less, Reduce(`+`, lapply(sims, function(x) 1 * (x < obs))))
+
+  # wrong inputs
+  expect_error(neighbourhood_enrichment_perm(from, to, lab, 2L, num_sim))
+  expect_error(neighbourhood_enrichment_perm(from, to + 1L, lab, K, num_sim))
+  expect_error(neighbourhood_enrichment_perm(from, to, c(lab[-1], NA), K, num_sim))
 })
 
 test_that("multi assay neigh. analysis", {

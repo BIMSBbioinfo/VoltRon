@@ -323,99 +323,49 @@ vrNeighbourhoodEnrichmentSingle <- function(
   graphx <- vrGraph(object, graph.type = graph.type, assay = names(group.by))
   vertex_names <- igraph::V(graphx)$name
   neighbors_graph <- igraph::neighborhood(graphx, nodes = vertex_names)
-  # graph <- vrGraph(object, graph.type = graph.type, assay = names(group.by))
-  # neighbors_graph <- igraph::neighborhood(graph)
-  # neighbors_graph_data <- lapply(neighbors_graph, function(x) {
-  #   cbind(x$name[1],x$name)[-1,]
-  # })
-  # neighbors_graph_data <- do.call(rbind, neighbors_graph_data)
-  # colnames(neighbors_graph_data) <- c("from", "to")
   
-  # get neighborhood data
-  node_names <- rep(vertex_names, rep(lapply(neighbors_graph, length)))
-  target_names <- unlist(neighbors_graph)
-  neighbors_graph_data <- cbind(node_names, names(target_names))
-  colnames(neighbors_graph_data) <- c("from", "to")
+  # neighbor pairs as 0-based vertex indices (each point is also its own neighbor)
+  from_ids <- rep(seq_along(vertex_names), lengths(neighbors_graph)) - 1L
+  to_ids <- as.integer(unlist(neighbors_graph)) - 1L
   
-  # get simulations
-  message("Permute labels ...")
-  grp <- grp[names(V(graphx))]
-  grp_sim <- replicate(num.sim, sample(grp), simplify = "matrix")
-  rownames(grp_sim) <- names(grp)
+  # groups as 0-based integer codes
+  grp <- grp[vertex_names]
+  grp_levels <- sort(unique(grp), na.last = TRUE)
+  grp_codes <- match(grp, grp_levels) - 1L
+  n_groups <- length(grp_levels)
   
-  # optional
-  baseDT  <- as.data.table(neighbors_graph_data)
-  
-  # get adjacency for observed and simulated pairs
+  # count neighbor pairs of groups for observed and permuted labels (C++)
   if(verbose)
-    message("Simulate Edges ...")
-  from_ids <- neighbors_graph_data[, 1]
-  to_ids <- neighbors_graph_data[, 2]
-  neighbors_graph_data_list <- vector("list", num.sim + 1)
-  # neighbors_graph_data_list[[1]] <- data.frame(
-  #   neighbors_graph_data,
-  #   from_value = grp[from_ids],
-  #   to_value = grp[to_ids],
-  #   type = "obs"
-  # ) %>% 
-  #   dplyr::group_by(from_value, to_value) %>%
-  #   dplyr::summarize(mean_value = dplyr::n(), type = type[1])
-  # TODO: put this back, if above doesn't work
-  for(i in seq_len(num.sim + 1)) {
-    if(verbose)
-      message("Iteration ", i, " ...")
-    sim_grp <- if(i == 1) grp else grp_sim[, i-1]
-    neighbors_graph_data_list[[i]] <- data.frame(
-      neighbors_graph_data,
-      from_value = sim_grp[from_ids],
-      to_value = sim_grp[to_ids],
-      type = if(i == 1) "obs" else paste0("sim", i)
-    ) %>%
-      dplyr::group_by(from_value, to_value) %>%
-      dplyr::summarize(mean_value = dplyr::n(), type = type[1])
-  }
-  neighbors_graph_data <- dplyr::bind_rows(neighbors_graph_data_list)
+    message("Permute labels and count neighbors ...")
+  perm <- neighbourhood_enrichment_perm(from_ids, to_ids, grp_codes, 
+                                        n_groups, num.sim)
   
-  # get adjacency for observed and simulated pairs
+  # get statistics
   if(verbose)
     message("Calculate Statistics ...")
-  neigh_results <- neighbors_graph_data %>%
-    # dplyr::group_by(from_value, to_value, type) %>%
-    # dplyr::summarize(mean_value = dplyr::n()) %>%
-    dplyr::group_by(from_value, to_value) %>%
-    dplyr::mutate(
-      assoc_test = mean_value >
-        ifelse("obs" %in% type, mean_value[type == "obs"], 0),
-      segreg_test = mean_value <
-        ifelse("obs" %in% type, mean_value[type == "obs"], 0)
-    ) %>%
-    dplyr::mutate(majortype = ifelse(type == "obs", "obs", "sim")) %>%
-    dplyr::group_by(from_value, to_value) %>%
-    dplyr::mutate(
-      value = ifelse(
-        sum(majortype == "obs") > 0,
-        log(
-          mean_value[majortype == "obs"] / mean(mean_value[majortype == "sim"])
-        ),
-        0
-      )
-    ) %>%
-    dplyr::filter(type != "obs") %>%
-    dplyr::group_by(from_value, to_value) %>%
-    dplyr::summarize(
-      p_assoc = mean(assoc_test),
-      p_segreg = mean(segreg_test),
-      value = value[1]
-    ) %>%
-    dplyr::mutate(
-      p_assoc_adj = p.adjust(p_assoc, method = "fdr"),
-      p_segreg_adj = p.adjust(p_segreg, method = "fdr")
-    )
+  from_code <- rep(seq_len(n_groups), times = n_groups)
+  to_code <- rep(seq_len(n_groups), each = n_groups)
+  obs <- as.vector(perm$obs)
+  sim_mean <- as.vector(perm$sim_mean)
+  neigh_results <- data.frame(
+    from_value = grp_levels[from_code],
+    to_value = grp_levels[to_code],
+    p_assoc = as.vector(perm$n_greater) / num.sim,
+    p_segreg = as.vector(perm$n_less) / num.sim,
+    value = ifelse(obs > 0 & sim_mean > 0, log(obs / sim_mean), 0)
+  )
   
-  # number of samples
-  grp_table <- table(grp)
-  neigh_results$n_from <- grp_table[neigh_results$from_value]
-  neigh_results$n_to <- grp_table[neigh_results$to_value]
+  # drop pairs of groups that are never neighbors, observed or permuted
+  keep <- obs > 0 | sim_mean > 0
+  neigh_results <- neigh_results[keep, ]
+  neigh_results$p_assoc_adj <- p.adjust(neigh_results$p_assoc, method = "fdr")
+  neigh_results$p_segreg_adj <- p.adjust(neigh_results$p_segreg, method = "fdr")
+  
+  # number of points per group
+  grp_counts <- tabulate(grp_codes + 1L, nbins = n_groups)
+  neigh_results$n_from <- grp_counts[from_code[keep]]
+  neigh_results$n_to <- grp_counts[to_code[keep]]
+  rownames(neigh_results) <- NULL
   
   # return
   neigh_results
