@@ -1,8 +1,8 @@
-[![R-CMD-CHECK](https://github.com/BIMSBbioinfo/VoltRon/actions/workflows/check.yml/badge.svg)](https://github.com/BIMSBbioinfo/VoltRon/actions/workflows/check.yml)
+[![R-CMD-CHECK](https://github.com/BIMSBbioinfo/VoltRon/actions/workflows/r-universe.yml/badge.svg)](https://github.com/BIMSBbioinfo/VoltRon/actions/workflows/r-universe.yml)
 [![DOI:10.1101/2023.12.15.571667](https://zenodo.org/badge/DOI/10.1101/2023.12.15.571667-x.svg)](https://doi.org/10.1101/2023.12.15.571667)
 [![Publish Docker image](https://github.com/BIMSBbioinfo/VoltRon/actions/workflows/docker.yml/badge.svg)](https://github.com/BIMSBbioinfo/VoltRon/actions/workflows/docker.yml)
 
-# VoltRon
+# VoltRon <a href="https://github.com/BIMSBbioinfo/VoltRon"><img src="man/figures/logo.png" alt="voltron website" align="right" height="180"/></a>
 
 ### Spatial omic analysis toolbox for multi-resolution and multi-omic integration using image registration
 
