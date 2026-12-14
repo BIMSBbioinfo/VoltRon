@@ -204,9 +204,8 @@ getSpatialNeighbors <- function(
 #' @param seed seed
 #' @param verbose verbose
 #' @param combine.assays if TRUE, a single test is conducted across all assays (e.g. fields of view). 
-#' Neighborhoods are found within each assay (or each set of connected assays, see \link{getSpatialNeighbors}), 
-#' labels are permuted within each assay, and the number of neighbors of each pair of groups is summed 
-#' across assays before calculating statistics. If FALSE (default), each assay is tested separately.
+#' Neighborhoods are found within each assay, and the number of neighbors of each pair of groups is summed 
+#' across assays before calculating permutation statistics.
 #'
 #' @export
 vrNeighbourhoodEnrichment <- function(object, assay = NULL, group.by = NULL, graph.type = "delaunay", num.sim = 1000, seed = 1, verbose = TRUE, combine.assays = FALSE){

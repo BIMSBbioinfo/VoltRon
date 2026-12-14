@@ -32,9 +32,8 @@ if NULL, the default assay will be used, see \link{vrMainAssay}.}
 \item{verbose}{verbose}
 
 \item{combine.assays}{if TRUE, a single test is conducted across all assays (e.g. fields of view). 
-Neighborhoods are found within each assay (or each set of connected assays, see \link{getSpatialNeighbors}), 
-labels are permuted within each assay, and the number of neighbors of each pair of groups is summed 
-across assays before calculating statistics. If FALSE (default), each assay is tested separately.}
+Neighborhoods are found within each assay, and the number of neighbors of each pair of groups is summed 
+across assays before calculating permutation statistics.}
 }
 \description{
 Conduct Neighborhood enrichment test for pairs of clusters for all assays

@@ -289,7 +289,7 @@ test_that("neighborhood analysis combined across assays", {
   expect_equal(results_one[, cols], res1[, cols], ignore_attr = TRUE)
 })
 
-test_that("multi assay neigh. analysis", {
+test_that("neighborhood analysis assays across modalities", {
   
   # data
   data("merged_object")
