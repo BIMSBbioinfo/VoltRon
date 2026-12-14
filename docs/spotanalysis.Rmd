@@ -739,7 +739,8 @@ Once neighbors are founds, we can apply a **permutation test** that compares the
 Here, we will use the original cell type labels annotated by [Mothes et. al 2023](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC9922044/).
 
 ```{r eval = FALSE, class.source="watch-out", fig.align='center'}
-neighborhood_results <- vrNeighbourhoodEnrichment(vr_merged, group.by = "Clusters", verbose = FALSE)
+neighborhood_results <- vrNeighbourhoodEnrichment(vr_merged, group.by = "Clusters", 
+                                                  verbose = FALSE)
 ```
 
 The neighborhood analysis provides the results of:
@@ -770,3 +771,12 @@ vrNeighbourhoodEnrichmentPlot(neighborhood_results, assay = "Assay1", type = "as
 ```
 
 <img width="70%" height="70%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/cellspot_neighenrichment.png" class="center">
+
+The co-occurance test of cell type pairs can also be conducted combining coordinates of all assays, thus testing if cell pairs are enriched across all assays. This performed by counting pairs for each assays and summing co-occurances before calculating 
+permutation statistics. 
+
+```{r eval = FALSE, class.source="watch-out", fig.align='center'}
+neighborhood_results <- vrNeighbourhoodEnrichment(vr_merged, group.by = "Clusters", 
+                                                  verbose = FALSE, combine.assays = TRUE)
+vrNeighbourhoodEnrichmentPlot(neighborhood_results, type = "assoc")
+```

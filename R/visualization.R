@@ -2662,14 +2662,17 @@ vrNeighbourhoodEnrichmentPlot <- function(
   }
 
   # get assay names
+  uni_assay <- unique(results$AssayID)
   if (!is.null(assay)) {
     if (length(assay) > 1) {
       stop(
         "Spatial enrichment plots of only one Assay can be visualized at a time"
       )
     }
+  } else if(length(uni_assay) > 1){
+    stop("assay should be defined, e.g. assay == 'Assay1'") 
   } else {
-    stop("assay should be defined, e.g. assay == 'Assay1'")
+    assay <- uni_assay
   }
   results <- results[results$AssayID == assay, ]
 
