@@ -667,6 +667,109 @@ Xen_R1_image_subset &lt;- Xen_R1_image_subset$subsets[[1]]
 # visualization
 vrSpatialPlot(Xen_R1_image_subset, group.by = &quot;Cluster_kmeans&quot;, alpha = 0.5)</code></pre>
 <p><img width="70%" height="70%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/pixel_dinov2_spatial_subset.png" class="center"></p>
+<p></br></p>
+</div>
+</div>
+<div id="mass-spectrometry-imaging" class="section level1">
+<h1>Mass Spectrometry Imaging</h1>
+<p>Mass spectrometry imaging (MSI) technologies, such as MALDI and DESI,
+acquire a mass spectrum at each pixel of a regular grid, which makes MSI
+datasets (e.g. metabolomics or lipidomics) pixel-based as well. Here, we
+analyze an MSI dataset imported as a VoltRon object
+(<code>msi_data</code>) with the <strong>importCardinal</strong>
+function, see the <a href="importingdata.html">Importing Spatial
+Data</a> tutorial. In this object, each pixel is a spatial point (tile)
+and each m/z value is a feature.</p>
+<p><br></p>
+<p>We read MSI data (imzML or Analyze files) with the <a
+href="https://bioconductor.org/packages/Cardinal/">Cardinal</a> package,
+and convert the resulting <code>MSImagingExperiment</code> object into a
+VoltRon object with the <strong>importCardinal</strong> function.</p>
+<pre class="r watch-out"><code>library(Cardinal)
+msi &lt;- readMSIData(&quot;V11L12-109_A1.imzML&quot;)</code></pre>
+<p>VoltRon needs the same set of m/z features in every pixel. If your
+spectra are in profile mode, or the m/z values are not shared across
+pixels, we should peak pick and align them in Cardinal first (see
+<strong>peakProcess</strong>, <strong>peakAlign</strong> and
+<strong>peakBin</strong>).</p>
+<pre class="r watch-out"><code>msi &lt;- peakProcess(msi, SNR = 3, tolerance = 20, units = &quot;ppm&quot;)</code></pre>
+<p>Intensities are imported as they are, so we normalize them in
+Cardinal before the import. Here, the spectrum of each pixel is divided
+by its total ion current (TIC) with <strong>normalize</strong>, which is
+applied with <strong>process</strong>.</p>
+<pre class="r watch-out"><code>msi &lt;- process(normalize(msi, method = &quot;tic&quot;))</code></pre>
+<p>The <strong>pixel.size</strong> parameter is the size of a pixel in
+microns (e.g. from the imzML file or the instrument settings), which is
+used to scale the coordinates of pixels and the size of tiles.
+Otherwise, coordinates are in pixel units.</p>
+<pre class="r watch-out"><code>library(VoltRon)
+msi_data &lt;- importCardinal(msi, pixel.size = 50)
+msi_data</code></pre>
+<pre><code>VoltRon Object 
+run0: 
+  Layers: Section1 
+Assays: MSI(Main) 
+Features: mz(Main) </code></pre>
+<div id="ion-images" class="section level2">
+<h2>Ion Images</h2>
+<p>Features are named after their m/z values. We can visualize the
+spatial distribution of an ion, i.e. an ion image, with
+<strong>vrSpatialFeaturePlot</strong>. Here, we select the feature that
+is the closest to an m/z value of interest.</p>
+<pre class="r watch-out"><code>mz.values &lt;- as.numeric(sub(&quot;mz-&quot;, &quot;&quot;, vrFeatures(msi_data)))
+mz.of.interest &lt;- 800
+feature &lt;- vrFeatures(msi_data)[which.min(abs(mz.values - mz.of.interest))]
+vrSpatialFeaturePlot(msi_data, features = feature)</code></pre>
+<p>VoltRon also stores the total intensity of each pixel in the
+<code>Count</code> metadata column. After the TIC normalization in
+Cardinal, this is the same for all pixels, except for the empty pixels
+(zero), which are usually outside the tissue.</p>
+<pre class="r watch-out"><code>vrSpatialFeaturePlot(msi_data, features = &quot;Count&quot;)</code></pre>
+<p><br></p>
+</div>
+<div id="dimensionality-reduction-2" class="section level2">
+<h2>Dimensionality Reduction</h2>
+<p>The intensities were already normalized in Cardinal, so we directly
+reduce the dimensionality of pixels using PCA and UMAP, similar to the
+analysis of image tiles above.</p>
+<pre class="r watch-out"><code>msi_data &lt;- getPCA(msi_data, dims = 10)
+msi_data &lt;- getUMAP(msi_data, dims = 1:10)</code></pre>
+<p><br></p>
+</div>
+<div id="representative-image" class="section level2">
+<h2>Representative Image</h2>
+<p>The hundreds of m/z features of an MSI dataset can be summarized in a
+single image, e.g. to align the MSI data with a histology image of the
+same tissue. Color-coded overview images of dimensionality reductions
+(e.g. PCA, t-SNE) have been used for this purpose, see <a
+href="https://doi.org/10.1021/ac302330a">Fonville et al. 2013</a> and <a
+href="https://doi.org/10.1021/ac502170f">Abdelmoula et al. 2014</a>.
+With <strong>getEmbeddingImage</strong>, we display the first three
+principal components as the red, green and blue channels of an image and
+add it to the VoltRon object.</p>
+<pre class="r watch-out"><code>msi_data &lt;- getEmbeddingImage(msi_data, embedding = &quot;pca&quot;, dims = 1:3)</code></pre>
+<p>The image is stored as a channel (named <code>pca</code> here) and
+becomes the main channel of the assay if it has no image, see
+<strong>vrImages</strong> and <strong>vrMainChannel</strong>. Each pixel
+of the data is a block of <code>tile.size</code> by
+<code>tile.size</code> pixels in the image, so the image fits the
+coordinates of the pixels. The values of each component are clipped at
+the 1% and 99% quantiles (<code>probs</code>) and scaled between zero
+and one. Note that the signs of principal components are arbitrary, so
+the colors may differ between runs and datasets.</p>
+<pre class="r watch-out"><code>vrImages(msi_data)</code></pre>
+<p><br></p>
+</div>
+<div id="clustering-2" class="section level2">
+<h2>Clustering</h2>
+<p>Pixels can then be clustered using the graph clustering approaches,
+and the clusters can be visualized over the tissue and the
+embedding.</p>
+<pre class="r watch-out"><code>msi_data &lt;- getClusters(msi_data, nclus = 5, label = &quot;Clusters&quot;, method = &quot;kmeans&quot;)</code></pre>
+<pre class="r watch-out"><code>library(patchwork)
+g1 &lt;- vrSpatialPlot(msi_data, group.by = &quot;Clusters&quot;)
+g2 &lt;- vrEmbeddingPlot(msi_data, embedding = &quot;umap&quot;, group.by = &quot;Clusters&quot;)
+g1 | g2</code></pre>
 </div>
 </div>
 
