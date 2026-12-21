@@ -101,7 +101,8 @@ Suggests:
     anndata,
     SimpleITK,
     harmony,
-    RSTalign
+    RSTalign,
+    Cardinal
 Remotes:
     stla/RCDT,
     BIMSBbioinfo/VoltRonStore,

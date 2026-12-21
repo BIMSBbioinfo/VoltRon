@@ -1131,8 +1131,8 @@ vrDatavrAssay <- function(
 
   # check if there are features
   if (!is.null(features)) {
-    if (assay.type %in% c("molecule", "tile")) {
-      stop("No features are available for tile and molecule assays!")
+    if (assay.type == "molecule") {
+      stop("No features are available for molecule assays!")
     }
 
     if (!all(features %in% vrFeatures(object))) {

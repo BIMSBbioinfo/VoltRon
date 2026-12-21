@@ -266,3 +266,58 @@ vrSpatialPlot(Xen_R1_image_subset, group.by = "Cluster_kmeans", alpha = 0.5)
 ```
 
 <img width="70%" height="70%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/pixel_dinov2_spatial_subset.png" class="center">
+
+</br>
+
+# Mass Spectrometry Imaging
+
+Mass spectrometry imaging (MSI) technologies, such as MALDI and DESI, acquire a mass spectrum at each pixel of a regular grid, which makes MSI datasets (e.g. metabolomics or lipidomics) pixel-based as well. Here, we analyze an MSI dataset imported as a VoltRon object (`msi_data`) with the **importCardinal** function, see the [Importing Spatial Data](importingdata.html) tutorial. In this object, each pixel is a spatial point (tile) and each m/z value is a feature.
+
+<br>
+
+## Ion Images
+
+Features are named after their m/z values. We can visualize the spatial distribution of an ion, i.e. an ion image, with **vrSpatialFeaturePlot**. Here, we select the feature that is the closest to an m/z value of interest.
+
+```{r eval = FALSE, class.source="watch-out"}
+mz.values <- as.numeric(sub("mz-", "", vrFeatures(msi_data)))
+mz.of.interest <- 800
+feature <- vrFeatures(msi_data)[which.min(abs(mz.values - mz.of.interest))]
+vrSpatialFeaturePlot(msi_data, features = feature)
+```
+
+VoltRon also stores the total intensity of each pixel (i.e. total ion current) in the `Count` metadata column.
+
+```{r eval = FALSE, class.source="watch-out"}
+vrSpatialFeaturePlot(msi_data, features = "Count")
+```
+
+<br>
+
+## Dimensionality Reduction
+
+We first normalize the intensities. The default method of **normalizeData** (`LogNorm`) divides the intensities of each pixel by its total ion current, scales them by a size factor and log transforms them. We can then reduce the dimensionality of pixels using PCA and UMAP, similar to the analysis of image tiles above.
+
+```{r eval = FALSE, class.source="watch-out"}
+msi_data <- normalizeData(msi_data, method = "LogNorm")
+msi_data <- getPCA(msi_data, dims = 10)
+msi_data <- getUMAP(msi_data, dims = 1:10)
+```
+
+<br>
+
+## Clustering
+
+Pixels can then be clustered using the graph clustering approaches, and the clusters can be visualized over the tissue and the embedding.
+
+```{r eval = FALSE, class.source="watch-out"}
+msi_data <- getProfileNeighbors(msi_data, dims = 1:10, method = "SNN")
+msi_data <- getClusters(msi_data, resolution = 0.8, label = "Clusters", graph = "SNN")
+```
+
+```{r eval = FALSE, class.source="watch-out"}
+library(patchwork)
+g1 <- vrSpatialPlot(msi_data, group.by = "Clusters")
+g2 <- vrEmbeddingPlot(msi_data, embedding = "umap", group.by = "Clusters")
+g1 | g2
+```

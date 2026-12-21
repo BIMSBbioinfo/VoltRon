@@ -3514,6 +3514,127 @@ importDBITSeq <- function(
 }
 
 ####
+# Mass Spectrometry Imaging ####
+####
+
+#' importCardinal
+#'
+#' Importing mass spectrometry imaging (MSI) data from a Cardinal object
+#'
+#' Converts an \code{MSImagingExperiment} object of the Cardinal package into
+#' a pixel-based (\code{tile}) VoltRon object, where each pixel is a spatial
+#' point and each m/z value is a feature. All pixels should share the same set
+#' of m/z features, i.e. profile mode or unaligned spectra should be peak picked
+#' and aligned first (e.g. with \code{Cardinal::peakProcess}). Currently, only
+#' two-dimensional data with a single run are supported.
+#'
+#' @param object an \code{MSImagingExperiment} object of the Cardinal package
+#' @param pixel.size the size of a pixel in microns, used to scale the
+#' coordinates of pixels and as the size of tiles. Default: 1 (i.e.
+#' coordinates are in pixel units)
+#' @param assay_name the assay name
+#' @param sample_name the name of the sample, Default: the run name of the
+#' Cardinal object
+#' @param spatial the name of the spatial coordinate system, Default: main
+#' @param feature_name the name of the feature type, Default: mz
+#' @param ... additional parameters passed to \link{formVoltRon}
+#'
+#' @examples
+#' \dontrun{
+#' library(Cardinal)
+#' msi <- readMSIData("sample.imzML")
+#' msi <- peakProcess(msi, SNR = 3, tolerance = 20, units = "ppm")
+#' vrdata <- importCardinal(msi, pixel.size = 50)
+#' }
+#'
+#' @export
+importCardinal <- function(
+  object,
+  pixel.size = 1,
+  assay_name = "MSI",
+  sample_name = NULL,
+  spatial = "main",
+  feature_name = "mz",
+  ...
+) {
+  # check Cardinal package
+  if (!requireNamespace("Cardinal")) {
+    stop(
+      "Please install the Cardinal package for importing MSI data!: BiocManager::install('Cardinal')"
+    )
+  }
+
+  # check input
+  if (!methods::is(object, "MSImagingExperiment")) {
+    stop("'object' should be an MSImagingExperiment object of Cardinal")
+  }
+  if (!is.numeric(pixel.size) || length(pixel.size) != 1 || pixel.size <= 0) {
+    stop("'pixel.size' should be a single positive number")
+  }
+
+  # runs
+  runs <- Cardinal::runNames(object)
+  if (length(runs) > 1) {
+    stop(
+      "The object has ",
+      length(runs),
+      " runs, please import each run separately (e.g. with Cardinal::subsetPixels) ",
+      "and merge the VoltRon objects."
+    )
+  }
+  if (is.null(sample_name)) {
+    sample_name <- runs
+  }
+
+  # pixel positions
+  pixels <- as.data.frame(Cardinal::coord(object))
+  if ("z" %in% colnames(pixels) && length(unique(pixels$z)) > 1) {
+    stop("Three-dimensional MSI data are not supported")
+  }
+  pixel_names <- paste0("x", pixels$x, "y", pixels$y)
+
+  # intensity matrix (m/z features x pixels), sparse if peak picked
+  spectra_data <- Cardinal::spectra(object)
+  if (methods::is(spectra_data, "sparse_mat")) {
+    intensity <- methods::as(spectra_data, "sparseMatrix")
+  } else {
+    intensity <- as.matrix(spectra_data)
+  }
+  mz_values <- Cardinal::mz(object)
+  rownames(intensity) <- make.unique(sprintf("mz-%.4f", mz_values))
+  colnames(intensity) <- pixel_names
+
+  # coordinates of pixel centers, y axis is flipped to match Cardinal::image
+  coords <- cbind(
+    x = (pixels$x - min(pixels$x) + 0.5) * pixel.size,
+    y = (max(pixels$y) - pixels$y + 0.5) * pixel.size
+  )
+  rownames(coords) <- pixel_names
+
+  # pixel metadata
+  metadata <- as.data.frame(Cardinal::pixelData(object))
+  metadata <- metadata[, !colnames(metadata) %in% c("x", "y", "z"), drop = FALSE]
+  rownames(metadata) <- pixel_names
+
+  # make voltron object
+  object <- formVoltRon(
+    data = intensity,
+    metadata = metadata,
+    coords = coords,
+    assay.type = "tile",
+    params = list(tile.size = pixel.size),
+    spatial = spatial,
+    main.assay = assay_name,
+    sample_name = sample_name,
+    feature_name = feature_name,
+    ...
+  )
+
+  # return
+  return(object)
+}
+
+####
 # Image Data ####
 ####
 

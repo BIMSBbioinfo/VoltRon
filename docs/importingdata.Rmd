@@ -755,6 +755,45 @@ vrImages(vr_object, spatial = "MELC", channel = "CD45")
 
 </br>
 
+## Mass Spectrometry Imaging (Cardinal)
+
+Mass spectrometry imaging (MSI) technologies, such as MALDI and DESI, measure metabolites, lipids or peptides directly from tissue sections. A mass spectrum is acquired at each position of a regular grid, hence the readout is a **pixel-based** dataset with an intensity for every pixel and m/z feature. VoltRon represents these datasets with the **tile** assay type, as it does for the pixels of images (see [Analysis of Images](pixelanalysis.html)), where each pixel is a spatial point and each m/z value is a feature.
+
+We read MSI data (imzML or Analyze files) with the [Cardinal](https://bioconductor.org/packages/Cardinal/) package, and convert the resulting `MSImagingExperiment` object into a VoltRon object with the **importCardinal** function.
+
+```{r eval = FALSE, class.source="watch-out"}
+library(Cardinal)
+msi <- readMSIData("sample.imzML")
+```
+
+VoltRon needs the same set of m/z features in every pixel. If your spectra are in profile mode, or the m/z values are not shared across pixels, we should peak pick and align them in Cardinal first (see **peakProcess**, **peakAlign** and **peakBin**). 
+
+```{r eval = FALSE, class.source="watch-out"}
+msi <- peakProcess(msi, SNR = 3, tolerance = 20, units = "ppm")
+```
+
+The **pixel.size** parameter is the size of a pixel in microns (e.g. from the imzML file or the instrument settings), which is used to scale the coordinates of pixels and the size of tiles. Otherwise, coordinates are in pixel units.
+
+```{r eval = FALSE, class.source="watch-out"}
+library(VoltRon)
+msi_data <- importCardinal(msi, pixel.size = 50)
+msi_data
+```
+
+```
+VoltRon Object 
+run0: 
+  Layers: Section1 
+Assays: MSI(Main) 
+Features: mz(Main) 
+```
+
+Features are named after their m/z values (e.g. `mz-800.0142`), the pixel metadata of Cardinal is stored in the metadata of the VoltRon object, and the orientation of the tissue is the same as in Cardinal's **image** function. For the visualization and analysis of MSI datasets, see the [Mass Spectrometry Imaging](pixelanalysis.html#Mass_Spectrometry_Imaging) section of the Image Tiles/Pixels tutorial.
+
+**importCardinal** imports a single run of an MSI experiment. If a Cardinal object contains several runs, the runs can be imported one by one (e.g. after selecting them with **subsetPixels**) and combined with **merge**.
+
+</br>
+
 ## Multiplex IF (QuPath)
 
 VoltRon supports the analysis of clustering cells captured from multiplex immunofluorescence (IF) experiment that typically 
