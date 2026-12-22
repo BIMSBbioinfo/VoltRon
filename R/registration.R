@@ -1299,7 +1299,7 @@ getRegisteredObjectNonShiny <- function(
 #' Applying a perspective transformation to the VoltRon object. Mappings, of
 #' both manual and automated registration, map the pixels of the query image
 #' to those of the reference image as they are, any rotation and flip/flop of
-#' the images is a part of the mapping (see \code{foldQueryOrientation}).
+#' the images is a part of the mapping (see \code{foldImageTransformations}).
 #'
 #' @param object a VoltRon objects
 #' @param mapping a list of transformation matrices
@@ -3416,23 +3416,29 @@ getTransformationMatrix <- function(width, height, rotate = 0,
   mat
 }
 
-#' foldQueryOrientation
+#' foldImageTransformations
 #'
-#' The mapping of automated registration is estimated between the oriented
-#' (rotated and flipped/flopped) query and reference images. The orientation
-#' of the query image is folded into the transformation matrix, so the mapping
-#' starts at the query image as it is and ends at the oriented reference image,
-#' where any non-rigid transformation is estimated. The orientation of the
-#' reference image is undone by an additional transformation matrix at the end
-#' of the mapping, see \code{getReferenceOrientationMapping}.
+#' The mapping of automated registration is estimated between the scaled and
+#' oriented (rotated and flipped/flopped) query and reference images. The
+#' scaling and the orientation of the query image are folded into the
+#' transformation matrix, so the mapping starts at the query image as it is,
+#' and the mapping is scaled up to end at the oriented reference image (of
+#' full size), where any non-rigid transformation is estimated. The
+#' orientation of the reference image is undone by an additional
+#' transformation matrix at the end of the mapping, see
+#' \code{getReferenceOrientationMapping}.
 #'
 #' @param mapping a list of the transformation matrix (2x3 or 3x3) and the
-#' non-rigid transformation (or NULL)
-#' @param query_mat the matrix of the orientation of the query image, see
+#' non-rigid transformation, NULL or the keypoints of TPS
+#' @param query_mat the 3x3 matrix from the query image to the image the
+#' mapping starts at, e.g. scaled and then oriented, see
 #' \code{getTransformationMatrix}
+#' @param ref_mat the 3x3 affine matrix from the image the mapping ends at to
+#' the image it should end at, e.g. from the scaled oriented reference image to
+#' the oriented reference image
 #'
 #' @noRd
-foldQueryOrientation <- function(mapping, query_mat) {
+foldImageTransformations <- function(mapping, query_mat, ref_mat = diag(3)) {
   # transformation matrix, an affine one (2x3) stays affine
   h <- mapping[[1]]
   if (nrow(h) %in% c(2, 3)) {
@@ -3440,8 +3446,16 @@ foldQueryOrientation <- function(mapping, query_mat) {
     if (affine) {
       h <- rbind(h, c(0, 0, 1))
     }
-    h <- h %*% query_mat
+    h <- ref_mat %*% h %*% query_mat
     mapping[[1]] <- if (affine) h[1:2, , drop = FALSE] else h
+  }
+
+  # keypoints of TPS are moved to the image the mapping ends at
+  if (!is.null(mapping[[2]])) {
+    mapping[[2]] <- lapply(mapping[[2]], function(pts) {
+      pts[] <- cbind(pts, 1) %*% t(ref_mat[1:2, , drop = FALSE])
+      pts
+    })
   }
   mapping
 }
@@ -3451,7 +3465,7 @@ foldQueryOrientation <- function(mapping, query_mat) {
 #' The last transformation of a mapping of automated registration, after any
 #' non-rigid transformation, which takes the oriented (rotated and
 #' flipped/flopped) reference image back to the reference image as it is, see
-#' \code{foldQueryOrientation}.
+#' \code{foldImageTransformations}.
 #'
 #' @param ref_mat the matrix of the orientation of the reference image, see
 #' \code{getTransformationMatrix}
@@ -3507,13 +3521,8 @@ orientImage <- function(image, rotate = 0, flipflop = "None") {
 #'
 #' @export
 warpImage <- function(ref_image, query_image, mapping) {
-  # ref image
-  if (inherits(ref_image, "ImageArray")) {
-    ref_image <- DelayedArray::realize(ref_image)
-    ref_image <- array(as.raw(ref_image), dim = dim(ref_image))
-  } else {
-    ref_image <- magick::image_data(ref_image, channels = "rgb")
-  }
+  # only the size of the reference image is needed
+  ref_info <- getImageInfo(ref_image)
 
   # query image
   if (inherits(query_image, "ImageArray")) {
@@ -3525,9 +3534,7 @@ warpImage <- function(ref_image, query_image, mapping) {
 
   # the image is warped in OpenCV until a B-spline transformation, which is
   # warped in SimpleITK. Images before the end of the mapping are warped to a
-  # square canvas that holds the reference image in any orientation (rotations
-  # of 90 and 270 degrees swap its width and height)
-  side <- max(dim(ref_image)[2:3])
+  # canvas (made in OpenCV) that holds the reference image in any orientation
   n <- length(mapping)
   opencv_mapping <- list()
   for (k in seq_len(n)) {
@@ -3540,15 +3547,14 @@ warpImage <- function(ref_image, query_image, mapping) {
 
     # warp image in OpenCV
     if (is_sitk || k == n) {
-      target <- if (k == n) ref_image else array(as.raw(0), c(3, side, side))
       query_image <- warpRcppImage(
-        ref_image = target,
         query_image = query_image,
         mapping = opencv_mapping,
-        width1 = dim(target)[2],
-        height1 = dim(target)[3],
+        width1 = ref_info$width,
+        height1 = ref_info$height,
         width2 = dim(query_image)[2],
-        height2 = dim(query_image)[3]
+        height2 = dim(query_image)[3],
+        to_canvas = k < n
       )
       opencv_mapping <- list()
     }
@@ -4372,41 +4378,41 @@ computeAutomatedPairwiseTransform <- function(
       nthreads = nthreads
     )
     
-    # update transformation matrix
-    if (nrow(reg[[1]][[1]]) == 2) {
-      reg[[1]][[1]] <- solve(diag(c(ref_scale, ref_scale))) %*%
-        reg[[1]][[1]] %*%
-        diag(c(query_scale, query_scale, 1))
-    } else if (nrow(reg[[1]][[1]]) == 3) {
-      reg[[1]][[1]] <- solve(diag(c(ref_scale, ref_scale, 1))) %*%
-        reg[[1]][[1]] %*%
-        diag(c(query_scale, query_scale, 1))
+    # no transformation matrix was found, nothing is folded into the mapping
+    if (!nrow(reg[[1]][[1]]) %in% c(2, 3)) {
+      warning("No transformation matrix was found when registering image ",
+              cur_map[1], " to image ", cur_map[2], ": the image is left as ",
+              "it is, it is not registered, rotated or flipped/flopped",
+              call. = FALSE)
     }
 
-    # update keypoints
-    if (!is.null(reg[[1]][[2]])) {
-      reg[[1]][[2]][[1]] <- reg[[1]][[2]][[1]] * (1 / ref_scale)
-      reg[[1]][[2]][[2]] <- reg[[1]][[2]][[2]] * (1 / ref_scale)
-    }
-
-    # the mapping is estimated between oriented (rotated and flipped/flopped)
-    # images. The orientation of the query image is folded into the
-    # transformation matrix, non-rigid transformations are of the oriented
-    # reference image, which is oriented back by an additional transformation
-    # matrix at the end of the mapping
-    query_info <- getImageInfo(query_image)
+    # the mapping is estimated between scaled, then oriented (rotated and
+    # flipped/flopped) images, the orientations are of the scaled images. The
+    # scaling and the orientation of the query image are folded into the
+    # transformation matrix, and the mapping is scaled up to the oriented
+    # reference image, where non-rigid transformations are estimated. The
+    # reference image is oriented back by an additional transformation matrix
+    # at the end of the mapping
+    query_info <- getImageInfo(query_image_scaled)
     ref_info <- getImageInfo(ref_image)
-    reg[[1]] <- foldQueryOrientation(
+    ref_scaled_info <- getImageInfo(ref_image_scaled)
+    ref_mat <- getTransformationMatrix(ref_info$width, ref_info$height,
+                                       rotate_ref, flipflop_ref)
+    reg[[1]] <- foldImageTransformations(
       reg[[1]],
       query_mat = getTransformationMatrix(query_info$width, query_info$height,
-                                          rotate_query, flipflop_query)
+                                          rotate_query, flipflop_query) %*%
+        diag(c(query_scale, query_scale, 1)),
+      ref_mat = ref_mat %*%
+        diag(c(1 / ref_scale, 1 / ref_scale, 1)) %*%
+        solve(getTransformationMatrix(ref_scaled_info$width,
+                                      ref_scaled_info$height,
+                                      rotate_ref, flipflop_ref))
     )
     ref_orientation <- NULL
     if (nrow(reg[[1]][[1]]) %in% c(2, 3)) {
       ref_orientation <- getReferenceOrientationMapping(
-        getTransformationMatrix(ref_info$width, ref_info$height,
-                                rotate_ref, flipflop_ref),
-        affine = nrow(reg[[1]][[1]]) == 2
+        ref_mat, affine = nrow(reg[[1]][[1]]) == 2
       )
     }
 
@@ -4646,7 +4652,7 @@ getRcppAutomatedRegistration <- function(
 #' @param invert_query invert query image
 #' @param invert_ref invert reference image
 #' @param initial_mapping the coarse mapping, from the query image as it is
-#' to the (oriented) reference image, see \code{foldQueryOrientation}
+#' to the (oriented) reference image, see \code{foldImageTransformations}
 #' @param compute_accuracy Should accuracy metrics be computed ? 
 #' 
 #' @importFrom magick as_EBImage image_read
@@ -4755,8 +4761,8 @@ getSimpleITKAutomatedRegistration <- function(
 #' Prepare the images of a fine (non-rigid) registration that follows a coarse
 #' one: both images are negated (if asked), the query image is warped with the
 #' coarse mapping onto the (oriented) reference image (see
-#' \code{foldQueryOrientation}), and the overlap mask and the accuracy of the
-#' coarse alignment are computed
+#' \code{foldImageTransformations}), and the overlap mask and the accuracy of
+#' the coarse alignment are computed
 #'
 #' @noRd
 .prepareFineRegistration <- function(

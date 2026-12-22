@@ -37,11 +37,17 @@ cv::Mat warpTPSImage(cv::Mat& ref_image,
                      const int border_x,
                      const int interpolation);
     
-Rcpp::RawVector warpImage(Rcpp::RawVector ref_image, 
-                          Rcpp::RawVector query_image, 
-                          Rcpp::List mapping,
-                          const int width1, const int height1,
-                          const int width2, const int height2);
+cv::Mat warpTPSImage(const cv::Size& ref_size,
+                     cv::Mat& query_image,
+                     Ptr<ThinPlateSplineShapeTransformer>& tps,
+                     const int border_y,
+                     const int border_x,
+                     const int interpolation);
+
+void warpImage(const cv::Size& ref_size,
+               cv::Mat& query_image,
+               Rcpp::List mapping,
+               const bool to_canvas);
 
 Rcpp::RawVector warpImageAuto(Rcpp::RawVector ref_image, 
                               Rcpp::RawVector query_image, 

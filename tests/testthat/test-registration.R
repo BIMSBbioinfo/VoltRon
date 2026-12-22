@@ -534,7 +534,7 @@ test_that("rotations and flips/flops of images are folded into the mapping", {
                        list(rbind(c(1.05, 0.05, 3), c(-0.04, 0.95, -2)),
                             list(ref_pts, query_pts)))) {
     folded <- list(
-      VoltRon:::foldQueryOrientation(mapping, mat_query),
+      VoltRon:::foldImageTransformations(mapping, mat_query),
       VoltRon:::getReferenceOrientationMapping(mat_ref, affine = nrow(mapping[[1]]) == 2)
     )
     expect_equal(dim(folded[[1]][[1]]), dim(mapping[[1]]))
@@ -574,6 +574,88 @@ test_that("rotations and flips/flops of images are folded into the mapping", {
     registered_image <- as.integer(magick::image_data(vrImages(reg$registered_spat[[2]]), "gray"))
     expect_lt(mean(abs(registered_image - original)), 2)
   }
+})
+
+test_that("the scaling and the orientations of images are folded into the mapping", {
+
+  # get data
+  data("xenium_data")
+  images <- VoltRon:::getRegistrationImages(xenium_data)$images
+  coords <- as.matrix(vrCoordinates(xenium_data)[, c("x", "y")])
+
+  # registration of a dataset onto itself: the exact mapping between the
+  # scaled and oriented images, which is shifted with TPS keypoints (in the
+  # scaled oriented reference image) that shift it back. The mapping of the
+  # images as they are is the identity
+  local_mocked_bindings(
+    getRcppAutomatedRegistration = function(ref_image, query_image, rotate_query,
+                                            rotate_ref, flipflop_query,
+                                            flipflop_ref, method, ...) {
+      q <- VoltRon:::getImageInfo(query_image)
+      r <- VoltRon:::getImageInfo(ref_image)
+      h <- VoltRon:::getTransformationMatrix(r$width, r$height, rotate_ref, flipflop_ref) %*%
+        solve(VoltRon:::getTransformationMatrix(q$width, q$height, rotate_query, flipflop_query))
+      keypoints <- NULL
+      if (tps) {
+        h[1:2, 3] <- h[1:2, 3] + c(2, -3)
+        pts <- cbind(c(5, 40, 60, 20, 50), c(10, 50, 15, 60, 35))
+        keypoints <- list(pts, sweep(pts, 2, c(2, -3), "+"))
+      }
+      if (method == "Affine") h <- h[1:2, ]
+      list(list(h, keypoints))
+    },
+    .package = "VoltRon"
+  )
+  for (trans in list(c("90", "None", "0", "None", "0.1"),
+                     c("270", "Flop", "90", "Flip", "0.25"),
+                     c("0", "None", "180", "Flop", "0.3"))) {
+    mapping_parameters$rotate_query_image2 <- trans[1]
+    mapping_parameters$flipflop_query_image2 <- trans[2]
+    mapping_parameters$rotate_ref_image1 <- trans[3]
+    mapping_parameters$flipflop_ref_image1 <- trans[4]
+    mapping_parameters$scale_query_image2 <- as.numeric(trans[5])
+    mapping_parameters$scale_ref_image1 <- as.numeric(trans[5])
+    for (method in c("Affine", "Homography")) {
+      for (tps in c(FALSE, TRUE)) {
+        mapping_parameters$Method <- method
+        res <- suppressMessages(VoltRon:::computeAutomatedPairwiseTransform(
+          list(images, images), NULL, query_ind = 2, ref_ind = 1,
+          input = mapping_parameters, compute_accuracy = FALSE
+        ))
+        if (!tps) {
+          expect_equal(VoltRon:::manageMapping(res$mapping)[[1]][[1]],
+                       diag(3)[seq_len(if (method == "Affine") 2 else 3), ],
+                       tolerance = 1e-8)
+        }
+        expect_equal(suppressMessages(VoltRon:::applyMapping(coords, res$mapping)),
+                     coords, tolerance = 1e-4, ignore_attr = TRUE)
+      }
+    }
+  }
+})
+
+test_that("automated registration warns if no transformation matrix is found", {
+
+  # get data
+  data("xenium_data")
+  images <- VoltRon:::getRegistrationImages(xenium_data)$images
+
+  # OpenCV finds no transformation matrix, the reference image is oriented
+  local_mocked_bindings(
+    getRcppAutomatedRegistration = function(...) list(list(matrix(numeric(0), 0, 0), NULL)),
+    .package = "VoltRon"
+  )
+  mapping_parameters$Method <- "Affine"
+  mapping_parameters$rotate_ref_image1 <- "90"
+  expect_warning(
+    res <- suppressMessages(VoltRon:::computeAutomatedPairwiseTransform(
+      list(images, images), NULL, query_ind = 2, ref_ind = 1,
+      input = mapping_parameters, compute_accuracy = FALSE
+    )),
+    "No transformation matrix was found when registering image 2 to image 1"
+  )
+  expect_length(res$mapping, 1)
+  expect_equal(dim(res$mapping[[1]][[1]]), c(0, 0))
 })
 
 test_that("non-rigid registration on an oriented reference image ends with its orientation", {
