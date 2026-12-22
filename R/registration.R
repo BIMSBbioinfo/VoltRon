@@ -3492,6 +3492,23 @@ getTransformationMatrix <- function(width, height, rotate = 0,
   mat
 }
 
+#' getScaleMatrix
+#'
+#' The 3x3 matrix from the pixels of an image to those of the resized image.
+#' Resizing (in magick) maps the centres of pixels, with the scales of the
+#' sizes of the images, which are rounded and so may differ for the width and
+#' the height: x_scaled = (x + 0.5) * width_scaled / width - 0.5
+#'
+#' @param info the width and height of the image, see \code{getImageInfo}
+#' @param scaled_info the width and height of the resized image
+#'
+#' @noRd
+getScaleMatrix <- function(info, scaled_info) {
+  sx <- scaled_info$width / info$width
+  sy <- scaled_info$height / info$height
+  rbind(c(sx, 0, (sx - 1) / 2), c(0, sy, (sy - 1) / 2), c(0, 0, 1))
+}
+
 #' foldImageTransformations
 #'
 #' The mapping of automated registration is estimated between the scaled and
@@ -4466,24 +4483,27 @@ computeAutomatedPairwiseTransform <- function(
     }
 
     # the mapping is estimated between scaled, then oriented (rotated and
-    # flipped/flopped) images, the orientations are of the scaled images. The
-    # scaling and the orientation of the query image are folded into the
+    # flipped/flopped) images, the orientations are of the scaled images and the
+    # scales are those of the sizes of the scaled images (see getScaleMatrix).
+    # The scaling and the orientation of the query image are folded into the
     # transformation matrix, and the mapping is scaled up to the oriented
     # reference image, where non-rigid transformations are estimated. The
     # reference image is oriented back by an additional transformation matrix
     # at the end of the mapping
-    query_info <- getImageInfo(query_image_scaled)
+    query_info <- getImageInfo(query_image)
+    query_scaled_info <- getImageInfo(query_image_scaled)
     ref_info <- getImageInfo(ref_image)
     ref_scaled_info <- getImageInfo(ref_image_scaled)
     ref_mat <- getTransformationMatrix(ref_info$width, ref_info$height,
                                        rotate_ref, flipflop_ref)
     reg[[1]] <- foldImageTransformations(
       reg[[1]],
-      query_mat = getTransformationMatrix(query_info$width, query_info$height,
+      query_mat = getTransformationMatrix(query_scaled_info$width,
+                                          query_scaled_info$height,
                                           rotate_query, flipflop_query) %*%
-        diag(c(query_scale, query_scale, 1)),
+        getScaleMatrix(query_info, query_scaled_info),
       ref_mat = ref_mat %*%
-        diag(c(1 / ref_scale, 1 / ref_scale, 1)) %*%
+        solve(getScaleMatrix(ref_info, ref_scaled_info)) %*%
         solve(getTransformationMatrix(ref_scaled_info$width,
                                       ref_scaled_info$height,
                                       rotate_ref, flipflop_ref))
