@@ -1126,10 +1126,11 @@ abundance in one cell type may indicate low impact).</p>
 <p><br></p>
 <pre class="r watch-out"><code>vrNeighbourhoodEnrichmentPlot(neighborhood_results, assay = &quot;Assay1&quot;, type = &quot;assoc&quot;)</code></pre>
 <p><img width="70%" height="70%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/cellspot_neighenrichment.png" class="center"></p>
-<p>The co-occurance test of cell type pairs can also be conducted
-combining coordinates of all assays, thus testing if cell pairs are
-enriched across all assays. This performed by counting pairs for each
-assays and summing co-occurances before calculating permutation
+<p>The co-occurrence test of cell type pairs can also be conducted
+across all assays at once, thus testing if cell type pairs are enriched
+across all assays. Neighbors are still found within each assay and
+labels are permuted within each assay, but the counts of each cell type
+pair are summed across assays before calculating permutation
 statistics.</p>
 <pre class="r watch-out"><code>neighborhood_results &lt;- vrNeighbourhoodEnrichment(vr_merged, group.by = &quot;Clusters&quot;, 
                                                   verbose = FALSE, combine.assays = TRUE)

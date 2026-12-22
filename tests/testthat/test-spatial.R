@@ -289,6 +289,36 @@ test_that("neighborhood analysis combined across assays", {
   expect_equal(results_one[, cols], res1[, cols], ignore_attr = TRUE)
 })
 
+test_that("neighborhood enrichment plot", {
+
+  skip_if_not_installed("ComplexHeatmap")
+  skip_if_not_installed("circlize")
+  pdf(NULL)
+  on.exit(dev.off(), add = TRUE)
+
+  # data, two assays (FOVs), clusters of the second FOV not in the first
+  data("xenium_data")
+  xenium_data2 <- xenium_data
+  xenium_data2$Sample <- "Sample2"
+  xenium_data2$clusters <- xenium_data2$clusters + 100
+  merged_data <- merge(xenium_data, xenium_data2, verbose = FALSE)
+  merged_data <- getSpatialNeighbors(merged_data, method = "delaunay", verbose = FALSE)
+
+  # per assay
+  results <- vrNeighbourhoodEnrichment(merged_data, group.by = "clusters", num.sim = 100, verbose = FALSE)
+  expect_error(vrNeighbourhoodEnrichmentPlot(results))
+  expect_error(vrNeighbourhoodEnrichmentPlot(results, assay = "Assay9"))
+  expect_no_error(vrNeighbourhoodEnrichmentPlot(results, assay = "Assay1"))
+  expect_no_error(vrNeighbourhoodEnrichmentPlot(results, assay = "Assay2", type = "segreg"))
+
+  # combined across assays, pairs of clusters from different FOVs are never neighbors
+  results_comb <- vrNeighbourhoodEnrichment(merged_data, group.by = "clusters", num.sim = 100, verbose = FALSE,
+                                            combine.assays = TRUE)
+  n_groups <- length(unique(results_comb$from_value))
+  expect_lt(nrow(results_comb), n_groups^2)
+  expect_no_error(vrNeighbourhoodEnrichmentPlot(results_comb))
+})
+
 test_that("neighborhood analysis assays across modalities", {
   
   # data

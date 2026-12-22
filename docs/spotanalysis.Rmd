@@ -772,7 +772,7 @@ vrNeighbourhoodEnrichmentPlot(neighborhood_results, assay = "Assay1", type = "as
 
 <img width="70%" height="70%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/cellspot_neighenrichment.png" class="center">
 
-The co-occurance test of cell type pairs can also be conducted combining coordinates of all assays, thus testing if cell pairs are enriched across all assays. This performed by counting pairs for each assays and summing co-occurances before calculating 
+The co-occurrence test of cell type pairs can also be conducted across all assays at once, thus testing if cell type pairs are enriched across all assays. Neighbors are still found within each assay and labels are permuted within each assay, but the counts of each cell type pair are summed across assays before calculating
 permutation statistics. 
 
 ```{r eval = FALSE, class.source="watch-out", fig.align='center'}
