@@ -1,8 +1,10 @@
 # VoltRon 0.4.1
 
--   `vrNeighbourhoodEnrichment` now performs neighhorhood enrichment in C++/Rcpp.
--   `vrNeighbourhoodEnrichment(..., combine.assays = TRUE)` conducts a single neighborhood enrichment 
-    test across all assays.
+-   `registerSpatialData` now adjusts affine/homography transformation matrices for prior rotations
+    performed interactively in the Shiny application, and `interactive = FALSE` returns the computed 
+    mapping in `mapping_parameters$mapping` (#320).
+-   `vrNeighbourhoodEnrichment` now performs neighhorhood enrichment in C++/Rcpp, and `combine.assays = TRUE` 
+    conducts a single neighborhood enrichment test across all assays (#318).
 
 # VoltRon 0.4.0
 

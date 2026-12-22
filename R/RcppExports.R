@@ -13,8 +13,8 @@ replaceNaMatrix <- function(mat, replace) {
     .Call('_VoltRon_replaceNaMatrix', PACKAGE = 'VoltRon', mat, replace)
 }
 
-warpRcppImage <- function(ref_image, query_image, mapping, width1, height1, width2, height2) {
-    .Call('_VoltRon_warpRcppImage', PACKAGE = 'VoltRon', ref_image, query_image, mapping, width1, height1, width2, height2)
+warpRcppImage <- function(query_image, mapping, width1, height1, width2, height2, to_canvas = FALSE) {
+    .Call('_VoltRon_warpRcppImage', PACKAGE = 'VoltRon', query_image, mapping, width1, height1, width2, height2, to_canvas)
 }
 
 warpImageAuto <- function(ref_image, query_image, mapping, width1, height1, width2, height2) {

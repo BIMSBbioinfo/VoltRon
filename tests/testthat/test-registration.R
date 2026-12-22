@@ -479,3 +479,371 @@ test_that("registeration with rasterization non-rigid lddmm", {
                              mapping_parameters = mapping_parameters_landmarks,
                              interactive = FALSE)
 })
+
+test_that("rotations and flips/flops of images are folded into the mapping", {
+
+  # the matrices do what the rotations and flips/flops of images do, a
+  # grayscale image as warpImage returns the channels in reverse order
+  set.seed(1)
+  w <- 37
+  h <- 23
+  img <- magick::image_read(array(rep(as.raw(sample(0:255, w * h, replace = TRUE)), each = 3),
+                                  c(3, w, h)))
+  for (r in c(0, 90, 180, 270)) {
+    for (f in c("None", "Flip", "Flop")) {
+      expected <- magick::image_rotate(img, r)
+      if (f == "Flip") expected <- magick::image_flip(expected)
+      if (f == "Flop") expected <- magick::image_flop(expected)
+      mat <- VoltRon:::getTransformationMatrix(w, h, r, f)
+      for (m in list(mat[1:2, ], mat)) {
+        warped <- warpImage(expected, img, list(m))
+        expect_equal(as.integer(magick::image_data(warped)),
+                     as.integer(magick::image_data(expected)))
+      }
+    }
+  }
+
+  # consecutive transformation matrices are multiplied in the order they are
+  # applied, affine ones stay affine, those around non-rigid transformations
+  # (and matrices of failed registrations) stay apart
+  a1 <- rbind(c(1, 0, 5), c(0, 1, 0))
+  a2 <- rbind(c(0, -1, 10), c(1, 0, 0))
+  h1 <- rbind(c(1, 0.1, 3), c(0, 1, -2), c(1e-4, 0, 1))
+  a21 <- (rbind(a2, c(0, 0, 1)) %*% rbind(a1, c(0, 0, 1)))[1:2, ]
+  tps <- list(cbind(1:4, 4:1), cbind(2:5, 5:2))
+  empty <- matrix(numeric(0), 0, 0)
+  expect_equal(VoltRon:::manageMapping(list(a1, a2)), list(a21))
+  expect_equal(VoltRon:::manageMapping(list(a1, h1, a2)),
+               list(rbind(a2, c(0, 0, 1)) %*% h1 %*% rbind(a1, c(0, 0, 1))))
+  expect_equal(VoltRon:::manageMapping(list(a1, a2, tps, a1, a2)), list(a21, tps, a21))
+  expect_equal(VoltRon:::manageMapping(list(a1, tps, a2)), list(a1, tps, a2))
+  expect_equal(VoltRon:::manageMapping(list(empty, a1, a2)), list(empty, a21))
+  expect_equal(VoltRon:::manageMapping(list()), list())
+
+  # mappings of the older format, pairs of a transformation matrix and a
+  # non-rigid transformation, are flattened; other mappings are left as they are
+  expect_equal(VoltRon:::.flattenMapping(list(list(a1, NULL), list(a2, tps))),
+               list(a1, a2, tps))
+  expect_equal(VoltRon:::.flattenMapping(list(list(empty, NULL))), list(empty))
+  expect_equal(VoltRon:::.flattenMapping(list(list(empty, tps))), list(tps))
+  for (mapping in list(list(a1, tps, a2), list(tps), list(h1), list())) {
+    expect_identical(VoltRon:::.flattenMapping(mapping), mapping)
+  }
+
+  # the orientation of the query image is folded into the transformation
+  # matrix, non-rigid transformations (here TPS) stay on the oriented reference
+  # image, which is oriented back by an additional matrix at the end. Points
+  # and images are moved as by the mapping of the oriented images (the result
+  # of registration, a transformation matrix and TPS keypoints or NULL)
+  hom <- function(p, M) {
+    p <- cbind(p, 1) %*% t(M)
+    p[, 1:2] / p[, 3]
+  }
+  options(VoltRon.nthreads = 1)
+  mat_query <- VoltRon:::getTransformationMatrix(60, 40, 90, "Flop")
+  mat_ref <- VoltRon:::getTransformationMatrix(50, 70, 270, "Flip")
+  expect_null(VoltRon:::getReferenceOrientationMapping(diag(3)))
+  ref_pts <- cbind(runif(15, 0, 69), runif(15, 0, 49))
+  query_pts <- ref_pts + matrix(rnorm(30, 0, 1.5), ncol = 2)
+  pts <- cbind(runif(50, 0, 59), runif(50, 0, 39))
+  query_img <- magick::image_read(array(rep(as.raw(sample(0:255, 60 * 40, replace = TRUE)), each = 3),
+                                        c(3, 60, 40)))
+  ref_img <- magick::image_blank(50, 70, "black")
+  for (mapping in list(list(rbind(c(1.05, 0.05, 3), c(-0.04, 0.95, -2)), NULL),
+                       list(rbind(c(1, 0.1, 3), c(0, 1, -2), c(1e-4, 0, 1)), NULL),
+                       list(rbind(c(1.05, 0.05, 3), c(-0.04, 0.95, -2)),
+                            list(ref_pts, query_pts)))) {
+    folded <- c(
+      VoltRon:::.flattenRegistration(VoltRon:::foldImageTransformations(mapping, mat_query)),
+      list(VoltRon:::getReferenceOrientationMapping(mat_ref, affine = nrow(mapping[[1]]) == 2))
+    )
+    expect_equal(dim(folded[[1]]), dim(mapping[[1]]))
+    if (!is.null(mapping[[2]])) expect_identical(folded[[2]], mapping[[2]])
+    folded <- VoltRon:::manageMapping(folded)
+    expect_length(folded, if (is.null(mapping[[2]])) 1 else 3)
+    expected <- hom(VoltRon:::applyRcppMapping(hom(pts, mat_query), list(mapping), 1),
+                    solve(mat_ref))
+    expect_equal(suppressMessages(VoltRon:::applyMapping(pts, folded)), expected,
+                 tolerance = 1e-4, ignore_attr = TRUE)
+    oriented <- warpImage(VoltRon:::orientImage(ref_img, 270, "Flip"),
+                          VoltRon:::orientImage(query_img, 90, "Flop"),
+                          VoltRon:::.flattenRegistration(mapping))
+    expected_img <- as.integer(magick::image_data(magick::image_rotate(magick::image_flip(oriented), 90)))
+    warped_img <- as.integer(magick::image_data(warpImage(ref_img, query_img, folded)))
+    expect_equal(dim(warped_img), dim(expected_img))
+    expect_lt(mean(warped_img != expected_img), 0.05)
+  }
+
+  # registering a dataset onto itself gives the identity, whatever the
+  # rotations and flips/flops of the images (the image is not a square)
+  data("xenium_data")
+  coords <- vrCoordinates(xenium_data)[, c("x", "y")]
+  original <- as.integer(magick::image_data(vrImages(xenium_data), "gray"))
+  mapping_parameters$Method <- "Affine"
+  for (trans in list(c("90", "None", "0", "None"), c("270", "Flop", "90", "Flip"))) {
+    mapping_parameters$rotate_query_image2 <- trans[1]
+    mapping_parameters$flipflop_query_image2 <- trans[2]
+    mapping_parameters$rotate_ref_image1 <- trans[3]
+    mapping_parameters$flipflop_ref_image1 <- trans[4]
+    reg <- registerSpatialData(reference_spatdata = xenium_data,
+                               query_spatdata = xenium_data,
+                               mapping_parameters = mapping_parameters,
+                               interactive = FALSE)
+    registered <- vrCoordinates(reg$registered_spat[[2]])[rownames(coords), c("x", "y")]
+    expect_lt(max(sqrt(rowSums((registered - coords)^2))), 1)
+    expect_length(reg$mapping_parameters$mapping[["2"]], 1)
+    registered_image <- as.integer(magick::image_data(vrImages(reg$registered_spat[[2]]), "gray"))
+    expect_lt(mean(abs(registered_image - original)), 2)
+  }
+})
+
+test_that("the scaling and the orientations of images are folded into the mapping", {
+
+  # get data
+  data("xenium_data")
+  images <- VoltRon:::getRegistrationImages(xenium_data)$images
+  coords <- as.matrix(vrCoordinates(xenium_data)[, c("x", "y")])
+
+  # registration of a dataset onto itself: the exact mapping between the
+  # scaled and oriented images, which is shifted with TPS keypoints (in the
+  # scaled oriented reference image) that shift it back. The mapping of the
+  # images as they are is the identity
+  local_mocked_bindings(
+    getRcppAutomatedRegistration = function(ref_image, query_image, rotate_query,
+                                            rotate_ref, flipflop_query,
+                                            flipflop_ref, method, ...) {
+      q <- VoltRon:::getImageInfo(query_image)
+      r <- VoltRon:::getImageInfo(ref_image)
+      h <- VoltRon:::getTransformationMatrix(r$width, r$height, rotate_ref, flipflop_ref) %*%
+        solve(VoltRon:::getTransformationMatrix(q$width, q$height, rotate_query, flipflop_query))
+      keypoints <- NULL
+      if (tps) {
+        h[1:2, 3] <- h[1:2, 3] + c(2, -3)
+        pts <- cbind(c(5, 40, 60, 20, 50), c(10, 50, 15, 60, 35))
+        keypoints <- list(pts, sweep(pts, 2, c(2, -3), "+"))
+      }
+      if (method == "Affine") h <- h[1:2, ]
+      list(list(h, keypoints))
+    },
+    .package = "VoltRon"
+  )
+  for (trans in list(c("90", "None", "0", "None", "0.1"),
+                     c("270", "Flop", "90", "Flip", "0.25"),
+                     c("0", "None", "180", "Flop", "0.3"))) {
+    mapping_parameters$rotate_query_image2 <- trans[1]
+    mapping_parameters$flipflop_query_image2 <- trans[2]
+    mapping_parameters$rotate_ref_image1 <- trans[3]
+    mapping_parameters$flipflop_ref_image1 <- trans[4]
+    mapping_parameters$scale_query_image2 <- as.numeric(trans[5])
+    mapping_parameters$scale_ref_image1 <- as.numeric(trans[5])
+    for (method in c("Affine", "Homography")) {
+      for (tps in c(FALSE, TRUE)) {
+        mapping_parameters$Method <- method
+        res <- suppressMessages(VoltRon:::computeAutomatedPairwiseTransform(
+          list(images, images), NULL, query_ind = 2, ref_ind = 1,
+          input = mapping_parameters, compute_accuracy = FALSE
+        ))
+        if (!tps) {
+          expect_equal(VoltRon:::manageMapping(res$mapping)[[1]],
+                       diag(3)[seq_len(if (method == "Affine") 2 else 3), ],
+                       tolerance = 1e-8)
+        }
+        expect_equal(suppressMessages(VoltRon:::applyMapping(coords, res$mapping)),
+                     coords, tolerance = 1e-4, ignore_attr = TRUE)
+      }
+    }
+  }
+})
+
+test_that("the scales of images are those of the sizes of the resized images", {
+
+  # resizing maps the centres of pixels, with the scales of the sizes of the
+  # resized images: a blob is moved as by the scale matrix (not to scale * x)
+  w <- 489
+  h <- 345
+  x0 <- 400.3
+  y0 <- 57.8
+  blob <- outer(0:(h - 1), 0:(w - 1), function(y, x) exp(-((x - x0)^2 + (y - y0)^2) / (2 * 15^2)))
+  img <- magick::image_read(as.raster(blob))
+  centre <- function(image) {
+    a <- as.integer(magick::image_data(image, "gray"))[, , 1]
+    c(sum(a * (col(a) - 1)), sum(a * (row(a) - 1))) / sum(a)
+  }
+  images <- list(img)
+  if (suppressWarnings(requireNamespace("ImageArray", quietly = TRUE))) {
+    images <- c(images, ImageArray::ImageArray(img, n.levels = 3))
+  }
+  for (image in images) {
+    for (s in c(0.1, 0.25, 0.4)) {
+      scaled <- VoltRon:::resize_Image(image, geometry = magick::geometry_size_percent(100 * s))
+      mat <- VoltRon:::getScaleMatrix(VoltRon:::getImageInfo(image), VoltRon:::getImageInfo(scaled))
+      expect_lt(max(abs(centre(scaled) - (mat %*% c(x0, y0, 1))[1:2])), 0.02)
+    }
+  }
+
+  # registration of images of different sizes, with different scales and
+  # orientations: the mapping between the scaled oriented images is exact, the
+  # mapping of the images as they are is the true one, G (up to the precision
+  # of OpenCV, which maps points as floats)
+  data("xenium_data")
+  ref_images <- VoltRon:::getRegistrationImages(xenium_data)$images
+  query_images <- lapply(ref_images, function(x) magick::image_blank(430, 410, "black"))
+  ref_full <- VoltRon:::getImageInfo(ref_images[[1]])
+  query_full <- VoltRon:::getImageInfo(query_images[[1]])
+  G <- rbind(c(1.4, 0.1, 20), c(-0.05, 1.3, 10), c(0, 0, 1))
+  local_mocked_bindings(
+    getRcppAutomatedRegistration = function(ref_image, query_image, rotate_query,
+                                            rotate_ref, flipflop_query,
+                                            flipflop_ref, method, ...) {
+      q <- VoltRon:::getImageInfo(query_image)
+      r <- VoltRon:::getImageInfo(ref_image)
+      h <- VoltRon:::getTransformationMatrix(r$width, r$height, rotate_ref, flipflop_ref) %*%
+        VoltRon:::getScaleMatrix(ref_full, r) %*% G %*%
+        solve(VoltRon:::getScaleMatrix(query_full, q)) %*%
+        solve(VoltRon:::getTransformationMatrix(q$width, q$height, rotate_query, flipflop_query))
+      if (method == "Affine") h <- h[1:2, ]
+      list(list(h, NULL))
+    },
+    .package = "VoltRon"
+  )
+  set.seed(1)
+  pts <- cbind(runif(200, 0, query_full$width - 1), runif(200, 0, query_full$height - 1))
+  expected <- cbind(pts, 1) %*% t(G[1:2, ])
+  for (trans in list(c("0", "None", "0", "None", "0.3", "0.1"),
+                     c("270", "Flop", "90", "Flip", "0.15", "0.35"))) {
+    mapping_parameters$rotate_query_image2 <- trans[1]
+    mapping_parameters$flipflop_query_image2 <- trans[2]
+    mapping_parameters$rotate_ref_image1 <- trans[3]
+    mapping_parameters$flipflop_ref_image1 <- trans[4]
+    mapping_parameters$scale_query_image2 <- as.numeric(trans[5])
+    mapping_parameters$scale_ref_image1 <- as.numeric(trans[6])
+    for (method in c("Affine", "Homography")) {
+      mapping_parameters$Method <- method
+      res <- suppressMessages(VoltRon:::computeAutomatedPairwiseTransform(
+        list(ref_images, query_images), NULL, query_ind = 2, ref_ind = 1,
+        input = mapping_parameters, compute_accuracy = FALSE
+      ))
+      expect_length(res$mapping, 1)
+      expect_lt(max(abs(suppressMessages(VoltRon:::applyMapping(pts, res$mapping)) - expected)), 1e-3)
+    }
+  }
+})
+
+test_that("automated registration warns if no transformation matrix is found", {
+
+  # get data
+  data("xenium_data")
+  images <- VoltRon:::getRegistrationImages(xenium_data)$images
+
+  # OpenCV finds no transformation matrix, the reference image is oriented
+  local_mocked_bindings(
+    getRcppAutomatedRegistration = function(...) list(list(matrix(numeric(0), 0, 0), NULL)),
+    .package = "VoltRon"
+  )
+  mapping_parameters$Method <- "Affine"
+  mapping_parameters$rotate_ref_image1 <- "90"
+  expect_warning(
+    res <- suppressMessages(VoltRon:::computeAutomatedPairwiseTransform(
+      list(images, images), NULL, query_ind = 2, ref_ind = 1,
+      input = mapping_parameters, compute_accuracy = FALSE
+    )),
+    "No transformation matrix was found when registering image 2 to image 1"
+  )
+  expect_length(res$mapping, 1)
+  expect_equal(dim(res$mapping[[1]]), c(0, 0))
+})
+
+test_that("non-rigid registration on an oriented reference image ends with its orientation", {
+
+  # check RSTalign installed
+  skip_if_not_installed("RSTalign")
+
+  # get data
+  data("xenium_data")
+
+  # lddmm, few iterations on a small working grid, both images are oriented
+  mapping_parameters$Method <- "Affine + Non-Rigid"
+  mapping_parameters$nonrigid <- "LDDMM (RSTalign)"
+  mapping_parameters$lddmm <- list(niter = 50, max_size = 100)
+  mapping_parameters$rotate_query_image2 <- "270"
+  mapping_parameters$flipflop_query_image2 <- "Flop"
+  mapping_parameters$rotate_ref_image1 <- "90"
+  mapping_parameters$flipflop_ref_image1 <- "Flip"
+
+  # the mapping is the coarse transformation matrix, the non-rigid
+  # transformation, of the oriented reference image, and the matrix that orients
+  # the reference image back
+  images <- VoltRon:::getRegistrationImages(xenium_data)$images
+  res <- suppressMessages(VoltRon:::computeAutomatedPairwiseTransform(
+    list(images, images), NULL, query_ind = 2, ref_ind = 1,
+    input = mapping_parameters, compute_accuracy = FALSE
+  ))
+  expect_length(res$mapping, 3)
+  expect_equal(dim(res$mapping[[1]]), c(2, 3))
+  expect_true(VoltRon:::.is_lddmm_transform(res$mapping[[2]]))
+  info <- VoltRon:::getImageInfo(images[[1]])
+  expect_equal(res$mapping[[3]],
+               solve(VoltRon:::getTransformationMatrix(info$width, info$height, 90, "Flip"))[1:2, ])
+
+  # registering a dataset onto itself gives the identity, and the mapping is
+  # returned in the mapping parameters (none for the reference)
+  reg <- registerSpatialData(reference_spatdata = xenium_data,
+                             query_spatdata = xenium_data,
+                             mapping_parameters = mapping_parameters,
+                             interactive = FALSE)
+  coords <- vrCoordinates(xenium_data)[, c("x", "y")]
+  registered <- vrCoordinates(reg$registered_spat[[2]])[rownames(coords), c("x", "y")]
+  expect_lt(max(sqrt(rowSums((registered - coords)^2))), 1)
+  expect_named(reg$mapping_parameters$mapping, c("1", "2"))
+  expect_null(reg$mapping_parameters$mapping[["1"]])
+  expect_equal(reg$mapping_parameters$mapping[["2"]], res$mapping, tolerance = 1e-6)
+})
+
+test_that("points of an assay are mapped in the image space of its own image", {
+
+  # get data
+  data("xenium_data")
+  assay <- vrAssayNames(xenium_data)
+  ref_image <- vrImages(xenium_data)
+  height <- VoltRon:::getImageInfo(ref_image)$height
+
+  # a shift of (10, 20) in the image space (y going down), the registration
+  # image of the query (here shorter) is not the image of the assay
+  mapping <- list(rbind(c(1, 0, 10), c(0, 1, 20)))
+  query_image <- magick::image_blank(689, 300, "black")
+  reg <- suppressMessages(VoltRon:::applyPerspectiveTransform(
+    xenium_data, assay = assay, mapping = mapping,
+    reference_image = ref_image, query_image = query_image
+  ))
+  coords <- vrCoordinates(xenium_data)[, c("x", "y")]
+  registered <- vrCoordinates(reg[[assay]])[rownames(coords), c("x", "y")]
+  expect_equal(unname(colMeans(registered - coords)), c(10, -20), tolerance = 1e-6)
+})
+
+test_that("manual registration moves points as the landmarks", {
+
+  # get data
+  data("xenium_data")
+
+  # the landmarks of the query are those of the reference moved by (30, 50)
+  mapping_parameters$automatictag <- FALSE
+  mapping_parameters$Method <- "Affine"
+  ref <- dplyr::tibble(KeyPoint = 1:4, x = c(100, 500, 120, 480), y = c(100, 120, 400, 420))
+  query <- ref
+  query$x <- query$x + 30
+  query$y <- query$y + 50
+  mapping_parameters$keypoints <- list(`1-2` = list(ref = ref, query = query))
+  reg <- registerSpatialData(reference_spatdata = xenium_data,
+                             query_spatdata = xenium_data,
+                             mapping_parameters = mapping_parameters,
+                             interactive = FALSE)
+  coords <- vrCoordinates(xenium_data)[, c("x", "y")]
+  registered <- vrCoordinates(reg$registered_spat[[2]])[rownames(coords), c("x", "y")]
+  expect_equal(unname(colMeans(registered - coords)), c(-30, -50), tolerance = 1e-4)
+
+  # the mapping of the landmarks, in the image space (y going down), is returned
+  # in the mapping parameters
+  expect_null(reg$mapping_parameters$mapping[["1"]])
+  expect_equal(reg$mapping_parameters$mapping[["2"]][[1]],
+               rbind(c(1, 0, -30), c(0, 1, 50)), tolerance = 1e-6)
+})
