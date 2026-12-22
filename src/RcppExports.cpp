@@ -169,6 +169,22 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// neighbourhood_enrichment_perm
+Rcpp::List neighbourhood_enrichment_perm(const Rcpp::IntegerVector& from, const Rcpp::IntegerVector& to, const Rcpp::IntegerVector& labels, int n_groups, int num_sim, const Rcpp::IntegerVector& block_start);
+RcppExport SEXP _VoltRon_neighbourhood_enrichment_perm(SEXP fromSEXP, SEXP toSEXP, SEXP labelsSEXP, SEXP n_groupsSEXP, SEXP num_simSEXP, SEXP block_startSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type from(fromSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type to(toSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type labels(labelsSEXP);
+    Rcpp::traits::input_parameter< int >::type n_groups(n_groupsSEXP);
+    Rcpp::traits::input_parameter< int >::type num_sim(num_simSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type block_start(block_startSEXP);
+    rcpp_result_gen = Rcpp::wrap(neighbourhood_enrichment_perm(from, to, labels, n_groups, num_sim, block_start));
+    return rcpp_result_gen;
+END_RCPP
+}
 // rasterize_points
 NumericVector rasterize_points(NumericVector x, NumericVector y, NumericVector w, NumericVector X, NumericVector Y, double dx, NumericVector blur, bool windowing, bool wavelet);
 RcppExport SEXP _VoltRon_rasterize_points(SEXP xSEXP, SEXP ySEXP, SEXP wSEXP, SEXP XSEXP, SEXP YSEXP, SEXP dxSEXP, SEXP blurSEXP, SEXP windowingSEXP, SEXP waveletSEXP) {
@@ -232,6 +248,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_VoltRon_manual_registeration_rawvector", (DL_FUNC) &_VoltRon_manual_registeration_rawvector, 14},
     {"_VoltRon_applyRcppMapping", (DL_FUNC) &_VoltRon_applyRcppMapping, 3},
     {"_VoltRon_generateOverlapMask", (DL_FUNC) &_VoltRon_generateOverlapMask, 3},
+    {"_VoltRon_neighbourhood_enrichment_perm", (DL_FUNC) &_VoltRon_neighbourhood_enrichment_perm, 6},
     {"_VoltRon_rasterize_points", (DL_FUNC) &_VoltRon_rasterize_points, 9},
     {"_VoltRon_build_snn_rank", (DL_FUNC) &_VoltRon_build_snn_rank, 1},
     {"_VoltRon_build_snn_number", (DL_FUNC) &_VoltRon_build_snn_number, 1},
