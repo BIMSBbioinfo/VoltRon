@@ -162,9 +162,168 @@ test_that("neighborhood analysis", {
   xenium_data <- getSpatialNeighbors(xenium_data, method = "delaunay", verbose = FALSE)
   results <- vrNeighbourhoodEnrichment(xenium_data, group.by = "clusters", graph.type = "delaunay", verbose = FALSE)
   expect_error(results <- vrNeighbourhoodEnrichment(xenium_data, group.by = "clusters2", graph.type = "delaunay", verbose = FALSE))
+  expect_true(all(c("from_value", "to_value", "p_assoc", "p_segreg", "value",
+                    "p_assoc_adj", "p_segreg_adj", "n_from", "n_to") %in% colnames(results)))
+  # permutation p-values are never 0, and ties count for both tests
+  expect_true(all(results$p_assoc >= 1/1001 & results$p_assoc <= 1))
+  expect_true(all(results$p_segreg >= 1/1001 & results$p_segreg <= 1))
+  expect_true(all(results$p_assoc + results$p_segreg > 1))
+  # pairs of groups that are never neighbors are not associated
+  expect_true(all(results$p_assoc[results$value == 0] == 1))
+  
+  # each pair of groups is tested once and reported in both directions
+  rev_idx <- match(paste(results$to_value, results$from_value), paste(results$from_value, results$to_value))
+  expect_false(anyNA(rev_idx))
+  stat_cols <- c("p_assoc", "p_segreg", "value", "p_assoc_adj", "p_segreg_adj")
+  expect_equal(results[rev_idx, stat_cols], results[, stat_cols], ignore_attr = TRUE)
+  test <- results$from_value <= results$to_value
+  expect_equal(results$p_assoc_adj[test], p.adjust(results$p_assoc[test], method = "fdr"))
+  expect_equal(results$p_segreg_adj[test], p.adjust(results$p_segreg[test], method = "fdr"))
+
+  # reproducible with the same seed
+  results2 <- vrNeighbourhoodEnrichment(xenium_data, group.by = "clusters", graph.type = "delaunay", verbose = FALSE)
+  expect_identical(results, results2)
+  
+  # multiple edges between the same points are counted once
+  graph <- vrGraph(xenium_data, graph.type = "delaunay")
+  vrGraph(xenium_data, graph.type = "delaunay_multi") <- 
+    igraph::add_edges(graph, t(igraph::as_edgelist(graph)[1:100, ]))
+  results_multi <- vrNeighbourhoodEnrichment(xenium_data, group.by = "clusters", graph.type = "delaunay_multi", verbose = FALSE)
+  expect_identical(results_multi, results)
 })
 
-test_that("multi assay neigh. analysis", {
+test_that("neighborhood enrichment permutation kernel", {
+  
+  # two path graphs (blocks), each edge once, with random labels
+  set.seed(1)
+  n <- 30; K <- 3; num_sim <- 20
+  block_start <- c(0L, 12L, 30L)
+  from <- c(0:10, 12:28)
+  to <- c(1:11, 13:29)
+  lab <- sample(0:(K-1), n, replace = TRUE)
+  # edges counted once per unordered pair of groups, as a symmetric matrix
+  count_pairs <- function(l) {
+    a <- pmin(l[from + 1], l[to + 1]); b <- pmax(l[from + 1], l[to + 1])
+    m <- matrix(as.numeric(tabulate(a + K * b + 1, K * K)), K, K)
+    m + t(m) - diag(diag(m))
+  }
+  obs <- count_pairs(lab)
+  
+  # reference in R, same Fisher-Yates shuffle with R's RNG, within each block
+  ref_perm <- function(bs) {
+    l <- lab
+    sims <- vector("list", num_sim)
+    for (s in seq_len(num_sim)) {
+      for (b in seq_len(length(bs) - 1)) {
+        start <- bs[b]
+        if (bs[b + 1] - start < 2) next
+        for (i in (bs[b + 1] - 1):(start + 1)) {
+          j <- start + floor(runif(1) * (i - start + 1))
+          tmp <- l[i + 1]; l[i + 1] <- l[j + 1]; l[j + 1] <- tmp
+        }
+      }
+      sims[[s]] <- count_pairs(l)
+    }
+    sims
+  }
+  
+  # one block (all points) and two blocks
+  for (bs in list(c(0L, n), block_start)) {
+    set.seed(2)
+    res <- neighbourhood_enrichment_perm(from, to, lab, K, num_sim, bs)
+    set.seed(2)
+    sims <- ref_perm(bs)
+    expect_equal(res$obs, obs)
+    expect_equal(res$sim_mean, Reduce(`+`, sims) / num_sim)
+    expect_equal(res$n_ge, Reduce(`+`, lapply(sims, function(x) 1 * (x >= obs))))
+    expect_equal(res$n_le, Reduce(`+`, lapply(sims, function(x) 1 * (x <= obs))))
+    # the direction of edges does not matter
+    set.seed(2)
+    expect_identical(neighbourhood_enrichment_perm(to, from, lab, K, num_sim, bs), res)
+  }
+  
+  # labels stay in their block: one label per block never changes counts
+  lab2 <- c(rep(0L, 12), rep(1L, 18))
+  res2 <- neighbourhood_enrichment_perm(from, to, lab2, 2L, num_sim, block_start)
+  expect_equal(res2$sim_mean, res2$obs)
+  expect_true(all(res2$n_ge == num_sim & res2$n_le == num_sim))
+  
+  # wrong inputs
+  expect_error(neighbourhood_enrichment_perm(from, to, lab, 2L, num_sim, block_start))
+  expect_error(neighbourhood_enrichment_perm(from, to + 1L, lab, K, num_sim, block_start))
+  expect_error(neighbourhood_enrichment_perm(from, to, c(lab[-1], NA), K, num_sim, block_start))
+  expect_error(neighbourhood_enrichment_perm(from, to, lab, K, num_sim, c(0L, 12L)))
+  expect_error(neighbourhood_enrichment_perm(from, to, lab, K, num_sim, c(0L, 20L, 12L, 30L)))
+})
+
+test_that("neighborhood analysis combined across assays", {
+  
+  # data, two assays (FOVs)
+  data("xenium_data")
+  xenium_data2 <- xenium_data
+  xenium_data2$Sample <- "Sample2"
+  merged_data <- merge(xenium_data, xenium_data2, verbose = FALSE)
+  merged_data <- getSpatialNeighbors(merged_data, method = "delaunay", verbose = FALSE)
+  
+  # per assay
+  results <- vrNeighbourhoodEnrichment(merged_data, group.by = "clusters", verbose = FALSE)
+  expect_equal(sort(unique(results$AssayID)), c("Assay1", "Assay2"))
+  res1 <- results[results$AssayID == "Assay1", ]
+  
+  # combined across assays
+  results_comb <- vrNeighbourhoodEnrichment(merged_data, group.by = "clusters", verbose = FALSE, 
+                                            combine.assays = TRUE)
+  expect_equal(unique(results_comb$AssayID), "Assay1,Assay2")
+  expect_equal(unique(results_comb$Sample), "XeniumR1,Sample2")
+  expect_identical(colnames(results_comb), colnames(results))
+  expect_equal(unique(results[, c("AssayID", "Sample")]),
+               data.frame(AssayID = c("Assay1", "Assay2"), Sample = c("XeniumR1", "Sample2")),
+               ignore_attr = TRUE)
+  key1 <- paste(res1$from_value, res1$to_value)
+  key_comb <- paste(results_comb$from_value, results_comb$to_value)
+  expect_setequal(key_comb, key1)
+  expect_equal(results_comb$n_from[match(key1, key_comb)], 2 * res1$n_from)
+  expect_true(all(results_comb$p_assoc > 0 & results_comb$p_segreg > 0))
+  expect_true(all(results_comb$p_assoc + results_comb$p_segreg > 1))
+  
+  # combined test of one assay is the per assay test
+  results_one <- vrNeighbourhoodEnrichment(merged_data, assay = "Assay1", group.by = "clusters", 
+                                           verbose = FALSE, combine.assays = TRUE)
+  cols <- c("from_value", "to_value", "p_assoc", "p_segreg", "value", "p_assoc_adj", "p_segreg_adj", "n_from", "n_to")
+  expect_equal(results_one[, cols], res1[, cols], ignore_attr = TRUE)
+})
+
+test_that("neighborhood enrichment plot", {
+
+  skip_if_not_installed("ComplexHeatmap")
+  skip_if_not_installed("circlize")
+  pdf(NULL)
+  on.exit(dev.off(), add = TRUE)
+
+  # data, two assays (FOVs), clusters of the second FOV not in the first
+  data("xenium_data")
+  xenium_data2 <- xenium_data
+  xenium_data2$Sample <- "Sample2"
+  xenium_data2$clusters <- xenium_data2$clusters + 100
+  merged_data <- merge(xenium_data, xenium_data2, verbose = FALSE)
+  merged_data <- getSpatialNeighbors(merged_data, method = "delaunay", verbose = FALSE)
+
+  # per assay
+  results <- vrNeighbourhoodEnrichment(merged_data, group.by = "clusters", num.sim = 100, verbose = FALSE)
+  expect_error(vrNeighbourhoodEnrichmentPlot(results))
+  expect_error(vrNeighbourhoodEnrichmentPlot(results, assay = "Assay9"))
+  expect_no_error(vrNeighbourhoodEnrichmentPlot(results, assay = "Assay1"))
+  expect_no_error(vrNeighbourhoodEnrichmentPlot(results, assay = "Assay2", type = "segreg"))
+
+  # combined across assays, pairs of clusters from different FOVs are never neighbors
+  results_comb <- vrNeighbourhoodEnrichment(merged_data, group.by = "clusters", num.sim = 100, verbose = FALSE,
+                                            combine.assays = TRUE)
+  n_groups <- length(unique(results_comb$from_value))
+  expect_lt(nrow(results_comb), n_groups^2)
+  expect_no_error(vrNeighbourhoodEnrichmentPlot(results_comb))
+})
+
+test_that("neighborhood analysis assays across modalities", {
   
   # data
   data("merged_object")

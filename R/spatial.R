@@ -203,9 +203,12 @@ getSpatialNeighbors <- function(
 #' @param num.sim the number of simulations
 #' @param seed seed
 #' @param verbose verbose
+#' @param combine.assays if TRUE, a single test is conducted across all assays (e.g. fields of view). 
+#' Neighborhoods are found within each assay, and the number of neighbors of each pair of groups is summed 
+#' across assays before calculating permutation statistics.
 #'
 #' @export
-vrNeighbourhoodEnrichment <- function(object, assay = NULL, group.by = NULL, graph.type = "delaunay", num.sim = 1000, seed = 1, verbose = TRUE){
+vrNeighbourhoodEnrichment <- function(object, assay = NULL, group.by = NULL, graph.type = "delaunay", num.sim = 1000, seed = 1, verbose = TRUE, combine.assays = FALSE){
 
   # set the seed
   set.seed(seed)
@@ -232,6 +235,32 @@ vrNeighbourhoodEnrichment <- function(object, assay = NULL, group.by = NULL, gra
   # get assay connectivity 
   assay_names_connected <- getBlockConnectivity(object, assay = assay_names)
 
+  # test combined across all assays
+  if(combine.assays){
+    all_assays <- unlist(assay_names_connected)
+    if(verbose)
+      message("Testing Neighborhood Enrichment of '", 
+              paste(group.by, collapse = ", ") ,"' combined across '", 
+              paste(all_assays, collapse = ", "), "'")
+    res <- vrNeighbourhoodEnrichmentSingle(
+      object,
+      blocks = assay_names_connected,
+      group.by = group.by,
+      graph.type = graph.type,
+      num.sim = num.sim,
+      seed = seed,
+      verbose = verbose
+    )
+    return(
+      data.frame(
+        res,
+        AssayID = paste(all_assays, collapse = ","),
+        Sample = paste(unique(sample.metadata[all_assays, "Sample"]), collapse = ","),
+        row.names = NULL
+      )
+    )
+  }
+  
   # test for each assay
   neigh_results <- list()
   for(assy in assay_names_connected){
@@ -242,9 +271,9 @@ vrNeighbourhoodEnrichment <- function(object, assay = NULL, group.by = NULL, gra
       message("Testing Neighborhood Enrichment of '", 
               paste(cur_group.by, collapse = ", ") ,"' for '", 
               paste(assy, collapse = ", "), "'")
-    object_subset <- subsetVoltRon(object, assays = assy)
     res <- vrNeighbourhoodEnrichmentSingle(
-      object_subset,
+      object,
+      blocks = list(assy),
       group.by = group.by,
       graph.type = graph.type,
       num.sim = num.sim,
@@ -256,7 +285,7 @@ vrNeighbourhoodEnrichment <- function(object, assay = NULL, group.by = NULL, gra
                          data.frame(
                            res,
                            AssayID = paste(assy, collapse = ","),
-                           unique(object_subset$Sample),
+                           Sample = paste(unique(sample.metadata[assy, "Sample"]), collapse = ","),
                            row.names = NULL
                          )
                        )
@@ -270,10 +299,13 @@ vrNeighbourhoodEnrichment <- function(object, assay = NULL, group.by = NULL, gra
 
 #' vrNeighbourhoodEnrichmentSingle
 #'
-#' Conduct Neighborhood enrichment test for pairs of clusters for a vrAssay
+#' Conduct Neighborhood enrichment test for pairs of clusters for one or more blocks of assays. 
+#' Labels are permuted within each block and the number of neighbors are summed across blocks.
 #'
 #' @param object a VoltRon object
-#' @param group.by a column from metadata to seperate spatial points
+#' @param blocks a list of character vectors of assay names, each a set of connected assays 
+#' with a spatial neighborhood graph, see \link{getBlockConnectivity}
+#' @param group.by a column from metadata to seperate spatial points, or a list of columns named by assays
 #' @param graph.type the type of graph to determine spatial neighborhood
 #' @param num.sim the number of simulations
 #' @param seed seed
@@ -285,6 +317,7 @@ vrNeighbourhoodEnrichment <- function(object, assay = NULL, group.by = NULL, gra
 #' @noRd
 vrNeighbourhoodEnrichmentSingle <- function(
     object,
+    blocks,
     group.by = NULL,
     graph.type = "delaunay",
     num.sim = 1000,
@@ -294,128 +327,103 @@ vrNeighbourhoodEnrichmentSingle <- function(
   # set the seed
   set.seed(seed)
   
-  # check groups
-  if(!is.list(group.by)){
-    group.by <- list(group.by)
-    names(group.by) <- vrAssayNames(object)
-  }
-  
-  # get groups
-  grp <- NULL
-  for(assy in names(group.by)){
-    metadata <- Metadata(object, assay = assy)
-    if(group.by[[assy]] %in% colnames(metadata)){
-      cur_grp <- metadata[[group.by[[assy]]]]
-      if("id" %in% colnames(metadata)){
-        names(cur_grp) <- as.vector(metadata$id)
+  # get neighbor pairs and groups for each block
+  from_ids <- to_ids <- grp <- vector("list", length(blocks))
+  block_start <- 0L
+  for(i in seq_along(blocks)){
+    
+    # get groups
+    blk_assays <- blocks[[i]]
+    if(is.list(group.by))
+      blk_assays <- intersect(blk_assays, names(group.by))
+    if(length(blk_assays) == 0)
+      stop("'group.by' is not defined for '", paste(blocks[[i]], collapse = ", "), "'")
+    cur_grp <- NULL
+    for(assy in blk_assays){
+      cur_group.by <- if(is.list(group.by)) group.by[[assy]] else group.by
+      metadata <- Metadata(object, assay = assy)
+      if(cur_group.by %in% colnames(metadata)){
+        assay_grp <- metadata[[cur_group.by]]
+        if(is.factor(assay_grp))
+          assay_grp <- as.character(assay_grp)
+        if("id" %in% colnames(metadata)){
+          names(assay_grp) <- as.vector(metadata$id)
+        } else {
+          names(assay_grp) <- rownames(metadata) 
+        }
       } else {
-        names(cur_grp) <- rownames(metadata) 
-      }
-    } else {
-      stop("'", group.by[[assy]], "' is not available in metadata!")
-    } 
-    grp <- c(grp, cur_grp)
-  }
-  
-  # get graph and neighborhood
-  if(verbose)
-    message("Getting Neighborhood graph ...")
-  graphx <- vrGraph(object, graph.type = graph.type, assay = names(group.by))
-  vertex_names <- igraph::V(graphx)$name
-  neighbors_graph <- igraph::neighborhood(graphx, nodes = vertex_names)
-  # graph <- vrGraph(object, graph.type = graph.type, assay = names(group.by))
-  # neighbors_graph <- igraph::neighborhood(graph)
-  # neighbors_graph_data <- lapply(neighbors_graph, function(x) {
-  #   cbind(x$name[1],x$name)[-1,]
-  # })
-  # neighbors_graph_data <- do.call(rbind, neighbors_graph_data)
-  # colnames(neighbors_graph_data) <- c("from", "to")
-  
-  # get neighborhood data
-  node_names <- rep(vertex_names, rep(lapply(neighbors_graph, length)))
-  target_names <- unlist(neighbors_graph)
-  neighbors_graph_data <- cbind(node_names, names(target_names))
-  colnames(neighbors_graph_data) <- c("from", "to")
-  
-  # get simulations
-  message("Permute labels ...")
-  grp <- grp[names(V(graphx))]
-  grp_sim <- replicate(num.sim, sample(grp), simplify = "matrix")
-  rownames(grp_sim) <- names(grp)
-  
-  # optional
-  baseDT  <- as.data.table(neighbors_graph_data)
-  
-  # get adjacency for observed and simulated pairs
-  if(verbose)
-    message("Simulate Edges ...")
-  from_ids <- neighbors_graph_data[, 1]
-  to_ids <- neighbors_graph_data[, 2]
-  neighbors_graph_data_list <- vector("list", num.sim + 1)
-  # neighbors_graph_data_list[[1]] <- data.frame(
-  #   neighbors_graph_data,
-  #   from_value = grp[from_ids],
-  #   to_value = grp[to_ids],
-  #   type = "obs"
-  # ) %>% 
-  #   dplyr::group_by(from_value, to_value) %>%
-  #   dplyr::summarize(mean_value = dplyr::n(), type = type[1])
-  # TODO: put this back, if above doesn't work
-  for(i in seq_len(num.sim + 1)) {
+        stop("'", cur_group.by, "' is not available in metadata!")
+      } 
+      cur_grp <- c(cur_grp, assay_grp)
+    }
+    
+    # get graph and neighborhood
     if(verbose)
-      message("Iteration ", i, " ...")
-    sim_grp <- if(i == 1) grp else grp_sim[, i-1]
-    neighbors_graph_data_list[[i]] <- data.frame(
-      neighbors_graph_data,
-      from_value = sim_grp[from_ids],
-      to_value = sim_grp[to_ids],
-      type = if(i == 1) "obs" else paste0("sim", i)
-    ) %>%
-      dplyr::group_by(from_value, to_value) %>%
-      dplyr::summarize(mean_value = dplyr::n(), type = type[1])
+      message("Getting Neighborhood graph of '", paste(blk_assays, collapse = ", "), "' ...")
+    graphx <- vrGraph(object, graph.type = graph.type, assay = blk_assays)
+    vertex_names <- igraph::V(graphx)$name
+
+    # neighbor pairs, each edge once, as 0-based vertex indices (no self loops),
+    # directed or multiple edges between the same points are counted once
+    edges <- igraph::as_edgelist(graphx, names = FALSE)
+    edges <- cbind(pmin(edges[, 1], edges[, 2]), pmax(edges[, 1], edges[, 2]))
+    edges <- edges[edges[, 1] != edges[, 2], , drop = FALSE]
+    if(igraph::is_directed(graphx) || !igraph::is_simple(graphx))
+      edges <- edges[!duplicated(edges[, 1] * (length(vertex_names) + 1) + edges[, 2]), , drop = FALSE]
+    offset <- block_start[i]
+    from_ids[[i]] <- as.integer(edges[, 1]) - 1L + offset
+    to_ids[[i]] <- as.integer(edges[, 2]) - 1L + offset
+    grp[[i]] <- cur_grp[vertex_names]
+    block_start <- c(block_start, offset + length(vertex_names))
   }
-  neighbors_graph_data <- dplyr::bind_rows(neighbors_graph_data_list)
+  from_ids <- unlist(from_ids)
+  to_ids <- unlist(to_ids)
+  grp <- unlist(grp, use.names = FALSE)
   
-  # get adjacency for observed and simulated pairs
+  # groups as 0-based integer codes
+  grp_levels <- sort(unique(grp), na.last = TRUE)
+  grp_codes <- match(grp, grp_levels) - 1L
+  n_groups <- length(grp_levels)
+  
+  # count neighbor pairs of groups for observed and permuted labels (C++), 
+  # labels are permuted within each block, counts are summed across blocks
+  if(verbose)
+    message("Permute labels and count neighbors ...")
+  perm <- neighbourhood_enrichment_perm(from_ids, to_ids, grp_codes, 
+                                        n_groups, num.sim, block_start)
+  
+  # get statistics
   if(verbose)
     message("Calculate Statistics ...")
-  neigh_results <- neighbors_graph_data %>%
-    # dplyr::group_by(from_value, to_value, type) %>%
-    # dplyr::summarize(mean_value = dplyr::n()) %>%
-    dplyr::group_by(from_value, to_value) %>%
-    dplyr::mutate(
-      assoc_test = mean_value >
-        ifelse("obs" %in% type, mean_value[type == "obs"], 0),
-      segreg_test = mean_value <
-        ifelse("obs" %in% type, mean_value[type == "obs"], 0)
-    ) %>%
-    dplyr::mutate(majortype = ifelse(type == "obs", "obs", "sim")) %>%
-    dplyr::group_by(from_value, to_value) %>%
-    dplyr::mutate(
-      value = ifelse(
-        sum(majortype == "obs") > 0,
-        log(
-          mean_value[majortype == "obs"] / mean(mean_value[majortype == "sim"])
-        ),
-        0
-      )
-    ) %>%
-    dplyr::filter(type != "obs") %>%
-    dplyr::group_by(from_value, to_value) %>%
-    dplyr::summarize(
-      p_assoc = mean(assoc_test),
-      p_segreg = mean(segreg_test),
-      value = value[1]
-    ) %>%
-    dplyr::mutate(
-      p_assoc_adj = p.adjust(p_assoc, method = "fdr"),
-      p_segreg_adj = p.adjust(p_segreg, method = "fdr")
-    )
+  from_code <- rep(seq_len(n_groups), times = n_groups)
+  to_code <- rep(seq_len(n_groups), each = n_groups)
+  obs <- as.vector(perm$obs)
+  sim_mean <- as.vector(perm$sim_mean)
+  # permutation p-values (1 + #ties or more extreme) / (1 + num.sim), never 0
+  neigh_results <- data.frame(
+    from_value = grp_levels[from_code],
+    to_value = grp_levels[to_code],
+    p_assoc = (1 + as.vector(perm$n_ge)) / (1 + num.sim),
+    p_segreg = (1 + as.vector(perm$n_le)) / (1 + num.sim),
+    value = ifelse(obs > 0 & sim_mean > 0, log(obs / sim_mean), 0)
+  )
   
-  # number of samples
-  grp_table <- table(grp)
-  neigh_results$n_from <- grp_table[neigh_results$from_value]
-  neigh_results$n_to <- grp_table[neigh_results$to_value]
+  # drop pairs of groups that are never neighbors, observed or permuted
+  keep <- obs > 0 | sim_mean > 0
+  neigh_results <- neigh_results[keep, ]
+
+  # counts are symmetric: one test per unordered pair of groups, reported in both directions
+  pair <- ((pmin(from_code, to_code) - 1L) * n_groups + pmax(from_code, to_code))[keep]
+  test <- !duplicated(pair)
+  test_idx <- match(pair, pair[test])
+  neigh_results$p_assoc_adj <- p.adjust(neigh_results$p_assoc[test], method = "fdr")[test_idx]
+  neigh_results$p_segreg_adj <- p.adjust(neigh_results$p_segreg[test], method = "fdr")[test_idx]
+  
+  # number of points per group
+  grp_counts <- tabulate(grp_codes + 1L, nbins = n_groups)
+  neigh_results$n_from <- grp_counts[from_code[keep]]
+  neigh_results$n_to <- grp_counts[to_code[keep]]
+  rownames(neigh_results) <- NULL
   
   # return
   neigh_results

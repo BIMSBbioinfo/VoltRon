@@ -1,3 +1,9 @@
+# VoltRon 0.4.1
+
+-   `vrNeighbourhoodEnrichment` now performs neighhorhood enrichment in C++/Rcpp.
+-   `vrNeighbourhoodEnrichment(..., combine.assays = TRUE)` conducts a single neighborhood enrichment 
+    test across all assays.
+
 # VoltRon 0.4.0
 
 -   `registerSpatialData` now rasterizes the spatial points (cells, spots) of assays 
