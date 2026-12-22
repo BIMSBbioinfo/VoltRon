@@ -11,7 +11,10 @@ warpImage(ref_image, query_image, mapping)
 
 \item{query_image}{query image}
 
-\item{mapping}{a list of the homography matrices and TPS keypoints}
+\item{mapping}{a list of transformations, applied in order: transformation
+matrices (2x3 or 3x3), keypoints of TPS, SimpleITK (B-spline) and LDDMM
+transformations. Mappings of the older format, a list of pairs of a
+transformation matrix and a non-rigid transformation, are also accepted}
 }
 \description{
 Warping a query image given a mapping. The transformations of the mapping

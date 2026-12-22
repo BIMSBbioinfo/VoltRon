@@ -1302,7 +1302,8 @@ getRegisteredObjectNonShiny <- function(
 #' the images is a part of the mapping (see \code{foldImageTransformations}).
 #'
 #' @param object a VoltRon objects
-#' @param mapping a list of transformation matrices
+#' @param mapping a list of transformations, applied in order, see
+#' \code{warpImage}
 #' @param reference_image the (representative) reference image used for registration
 #' @param query_image the (representative) query image used for registration
 #' @param query_raster the rasterization parameters of the query, NULL if the query has images
@@ -3215,24 +3216,92 @@ rasterToCoords <- function(coords, params) {
 # Managing Mappings ####
 ####
 
-manageMapping <- function(mappings) {
-  # mappings of transformation matrices only (no non-rigid transformations)
-  # are multiplied into one, in the order they are applied. The product of
-  # affine (2x3) matrices stays affine
-  matrix_only <- vapply(mappings, function(map) {
-    nrow(map[[1]]) %in% c(2, 3) && is.null(map[[2]])
-  }, logical(1))
-  if (length(mappings) == 0 || !all(matrix_only)) {
-    return(mappings)
+# A mapping is a list of transformations that are applied in order:
+# transformation matrices (2x3 affine or 3x3 homography, 0x0 if registration
+# found none), the keypoints of TPS (a list of the reference and query
+# keypoints), and SimpleITK or LDDMM transformations
+
+#' .flattenRegistration
+#'
+#' The transformations of a registration as a mapping: the transformation
+#' matrix and the non-rigid transformation (if any). A matrix of no rows is
+#' kept only if there is nothing else, i.e. no transformation was found.
+#'
+#' @param registration the list of a transformation matrix and a non-rigid
+#' transformation (NULL if none), e.g. the first element of the result of
+#' \code{getRcppAutomatedRegistration}
+#'
+#' @noRd
+.flattenRegistration <- function(registration) {
+  c(if (nrow(registration[[1]]) > 0 || is.null(registration[[2]]))
+      list(registration[[1]]),
+    if (!is.null(registration[[2]])) list(registration[[2]]))
+}
+
+#' .opencvMapping
+#'
+#' The mapping as OpenCV takes it (see \code{applyRcppMapping} and
+#' \code{warpRcppImage}), a list of transformation matrices (0x0 for none),
+#' each with the keypoints of TPS after it (NULL for none)
+#'
+#' @param mapping a mapping of transformation matrices and keypoints of TPS
+#'
+#' @noRd
+.opencvMapping <- function(mapping) {
+  opencv_mapping <- list()
+  for (transformation in mapping) {
+    n <- length(opencv_mapping)
+    if (is.matrix(transformation)) {
+      opencv_mapping[[n + 1]] <- list(transformation, NULL)
+    } else if (n > 0 && is.null(opencv_mapping[[n]][[2]])) {
+      opencv_mapping[[n]][2] <- list(transformation)
+    } else {
+      opencv_mapping[[n + 1]] <- list(matrix(numeric(0), 0, 0), transformation)
+    }
   }
-  mats <- lapply(mappings, function(map) {
-    if (nrow(map[[1]]) == 2) rbind(map[[1]], c(0, 0, 1)) else map[[1]]
-  })
-  h <- Reduce(function(applied, next_mat) next_mat %*% applied, mats)
-  if (all(vapply(mappings, function(map) nrow(map[[1]]) == 2, logical(1)))) {
-    h <- h[1:2, , drop = FALSE]
+  opencv_mapping
+}
+
+#' .flattenMapping
+#'
+#' Mappings of the older format are lists of pairs: a transformation matrix
+#' (0x0 for none) and a non-rigid transformation (NULL for none). They are
+#' flattened into a list of transformations
+#'
+#' @param mapping a mapping, of either format
+#'
+#' @noRd
+.flattenMapping <- function(mapping) {
+  is_pair <- function(x) {
+    is.list(x) && !is.object(x) && length(x) == 2 &&
+      is.matrix(x[[1]]) && ncol(x[[1]]) %in% c(0, 3) && !is.matrix(x[[2]])
   }
-  list(list(h, NULL))
+  if (length(mapping) == 0 || !all(vapply(mapping, is_pair, logical(1)))) {
+    return(mapping)
+  }
+  do.call(c, lapply(mapping, .flattenRegistration))
+}
+
+manageMapping <- function(mapping) {
+  # consecutive transformation matrices (no non-rigid transformation in
+  # between) are multiplied into one, in the order they are applied. The
+  # product of affine (2x3) matrices stays affine
+  is_matrix <- function(x) is.matrix(x) && nrow(x) %in% c(2, 3)
+  to_3x3 <- function(h) if (nrow(h) == 2) rbind(h, c(0, 0, 1)) else h
+  managed <- list()
+  for (transformation in mapping) {
+    n <- length(managed)
+    if (n > 0 && is_matrix(transformation) && is_matrix(managed[[n]])) {
+      h <- to_3x3(transformation) %*% to_3x3(managed[[n]])
+      if (nrow(transformation) == 2 && nrow(managed[[n]]) == 2) {
+        h <- h[1:2, , drop = FALSE]
+      }
+      managed[[n]] <- h
+    } else {
+      managed[n + 1] <- list(transformation)
+    }
+  }
+  managed
 }
 
 applyMapping <- function(coords, mapping){
@@ -3246,12 +3315,11 @@ applyMapping <- function(coords, mapping){
          'larger or equal than 1, e.g. options(`VoltRon.nthreads` = 4).')
   }
   
-  # the mappings are applied in order, the transformation matrix and then the
-  # non-rigid transformation of each, TPS transformations in OpenCV
-  for (map in mapping) {
-    transformation <- map[[2]]
+  # the transformations are applied in order, transformation matrices and TPS
+  # transformations in OpenCV
+  mapping <- .flattenMapping(mapping)
+  for (transformation in mapping) {
     if(.is_sitk_transform(transformation)){
-      coords <- applyRcppMapping(coords, list(list(map[[1]], NULL)), nthreads)
       if(is.null(transformation[["points"]])){
         # the inverse of the transformation of the image, built when needed 
         # as it is too large to be stored in the mapping
@@ -3265,10 +3333,10 @@ applyMapping <- function(coords, mapping){
                                         nthreads)
       }
     } else if(.is_lddmm_transform(transformation)){
-      coords <- applyRcppMapping(coords, list(list(map[[1]], NULL)), nthreads)
       coords <- applyLDDMMMapping(coords, transformation)
     } else {
-      coords <- applyRcppMapping(coords, list(map), nthreads)
+      coords <- applyRcppMapping(coords, .opencvMapping(list(transformation)),
+                                 nthreads)
     }
   }
   coords
@@ -3479,8 +3547,8 @@ foldImageTransformations <- function(mapping, query_mat, ref_mat = diag(3)) {
 #' \code{getTransformationMatrix}
 #' @param affine if TRUE, the matrix is affine (2x3), otherwise 3x3
 #'
-#' @return a mapping of the inverse of \code{ref_mat} and no non-rigid
-#' transformation, NULL if the reference image is not oriented
+#' @return the inverse of \code{ref_mat}, NULL if the reference image is not
+#' oriented
 #'
 #' @noRd
 getReferenceOrientationMapping <- function(ref_mat, affine = TRUE) {
@@ -3488,7 +3556,7 @@ getReferenceOrientationMapping <- function(ref_mat, affine = TRUE) {
     return(NULL)
   }
   ref_inv <- solve(ref_mat)
-  list(if (affine) ref_inv[1:2, , drop = FALSE] else ref_inv, NULL)
+  if (affine) ref_inv[1:2, , drop = FALSE] else ref_inv
 }
 
 #' orientImage
@@ -3523,7 +3591,10 @@ orientImage <- function(image, rotate = 0, flipflop = "None") {
 #'
 #' @param ref_image reference image
 #' @param query_image query image
-#' @param mapping a list of the homography matrices and TPS keypoints
+#' @param mapping a list of transformations, applied in order: transformation
+#' matrices (2x3 or 3x3), keypoints of TPS, SimpleITK (B-spline) and LDDMM
+#' transformations. Mappings of the older format, a list of pairs of a
+#' transformation matrix and a non-rigid transformation, are also accepted
 #'
 #' @importFrom magick image_read image_data
 #'
@@ -3543,21 +3614,20 @@ warpImage <- function(ref_image, query_image, mapping) {
   # the image is warped in OpenCV until a B-spline transformation, which is
   # warped in SimpleITK. Images before the end of the mapping are warped to a
   # canvas (made in OpenCV) that holds the reference image in any orientation
+  mapping <- .flattenMapping(mapping)
   n <- length(mapping)
   opencv_mapping <- list()
   for (k in seq_len(n)) {
-    fine <- mapping[[k]][[2]]
-    is_sitk <- .is_sitk_transform(fine)
-    if (is_sitk || .is_lddmm_transform(fine)) {
-      fine <- NULL
+    is_sitk <- .is_sitk_transform(mapping[[k]])
+    if (!is_sitk && !.is_lddmm_transform(mapping[[k]])) {
+      opencv_mapping <- c(opencv_mapping, mapping[k])
     }
-    opencv_mapping <- c(opencv_mapping, list(list(mapping[[k]][[1]], fine)))
       
     # warp image in OpenCV
     if (is_sitk || k == n) {
       query_image <- warpRcppImage(
         query_image = query_image,
-        mapping = opencv_mapping,
+        mapping = .opencvMapping(opencv_mapping),
         width1 = ref_info$width,
         height1 = ref_info$height,
         width2 = dim(query_image)[2],
@@ -3571,7 +3641,7 @@ warpImage <- function(ref_image, query_image, mapping) {
     if (is_sitk) {
       query_image <- warpSimpleITKImage(
         query_image = magick::image_read(query_image),
-        mapping = mapping[[k]][[2]][["image"]]
+        mapping = mapping[[k]][["image"]]
       )
       if (k < n) {
         query_image <- magick::image_data(query_image, channels = "rgb")
@@ -3948,7 +4018,7 @@ computeManualPairwiseTransform <- function(
           cur_map[2]
         )]] ==
           "Yes",
-        initial_mapping = list(reg[[1]]),
+        initial_mapping = reg[[1]][1],
         compute_accuracy = compute_accuracy, 
         nthreads = nthreads
       )
@@ -3962,15 +4032,16 @@ computeManualPairwiseTransform <- function(
         tfx$alignment_metrics
     }
 
-    # return transformation matrix and images
-    mapping[[kk]] <- reg[[1]]
+    # return transformation matrix, non-rigid transformation and images
+    mapping <- c(mapping, .flattenRegistration(reg[[1]]))
     aligned_image <- reg$aligned_image
     coarse_ssim_map <- reg$coarse_ssim_map
     fine_ssim_map <- reg$fine_ssim_map
     alignment_stats <- reg$alignment_stats
   }
 
-  return(list(mapping = mapping, 
+  # consecutive transformation matrices are multiplied into one
+  return(list(mapping = manageMapping(mapping), 
               aligned_image = aligned_image, 
               coarse_ssim_map = coarse_ssim_map, 
               fine_ssim_map = fine_ssim_map,
@@ -4446,7 +4517,7 @@ computeAutomatedPairwiseTransform <- function(
           cur_map[2]
         )]] ==
           "Yes",
-        initial_mapping = list(reg[[1]]), 
+        initial_mapping = reg[[1]][1], 
         compute_accuracy = compute_accuracy, 
         nthreads = nthreads
       )
@@ -4461,9 +4532,9 @@ computeAutomatedPairwiseTransform <- function(
         tfx$alignment_metrics
     }
     
-    # return transformation matrix (and the orientation of the reference
-    # image) and images
-    mapping <- c(mapping, list(reg[[1]]),
+    # return transformation matrix, non-rigid transformation (and the
+    # orientation of the reference image) and images
+    mapping <- c(mapping, .flattenRegistration(reg[[1]]),
                  if (!is.null(ref_orientation)) list(ref_orientation))
     dest_image <- reg$dest_image
     aligned_image <- reg$aligned_image
@@ -4474,8 +4545,9 @@ computeAutomatedPairwiseTransform <- function(
     alignment_stats <- reg$alignment_stats
   }
 
+  # consecutive transformation matrices are multiplied into one
   return(list(
-    mapping = mapping,
+    mapping = manageMapping(mapping),
     dest_image = dest_image,
     aligned_image = aligned_image,
     alignment_image = alignment_image,
@@ -4796,7 +4868,7 @@ getSimpleITKAutomatedRegistration <- function(
   ref_info <- getImageInfo(ref_image)
   query_info <- getImageInfo(query_image)
   mask <- generateOverlapMask(c(ref_info$width, ref_info$height),
-                              initial_mapping[[1]][[1]],
+                              initial_mapping[[1]],
                               c(query_info$width, query_info$height))
   mask_img <- magick::image_read(as.raster(t(mask) / 255))
 
