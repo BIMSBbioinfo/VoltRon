@@ -1,8 +1,8 @@
 # VoltRon 0.4.1
 
--   `registerSpatialData` are now adjust affine/homography transformation matrices for prior rotations
-    performed interactively in the Shiny application. 
--   `registerSpatialData(interactive = FALSE)` now returns the computed mapping in `mapping_parameters$mapping`.
+-   `registerSpatialData` now adjusts affine/homography transformation matrices for prior rotations
+    performed interactively in the Shiny application, and `interactive = FALSE` returns the computed 
+    mapping in `mapping_parameters$mapping` (#320).
 
 # VoltRon 0.4.0
 
