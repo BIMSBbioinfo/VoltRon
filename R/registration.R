@@ -1359,7 +1359,15 @@ applyPerspectiveTransform <- function(
   mapping <- manageMapping(mapping)
 
   # mappings are in the image space (origin at the top left), hence move
-  # coordinates there before mapping and back after
+  # coordinates there before mapping and back after, with the image of the
+  # assay (the rasterized image if the query is rasterized)
+  if (is.null(query_raster) &&
+      length(vrImageChannelNames(object[[assay]], return.report = FALSE)) > 0) {
+    query_image <- vrImages(object[[assay]], as.raster = TRUE)
+    if (!inherits(query_image, "ImageArray")) {
+      query_image <- magick::image_read(query_image)
+    }
+  }
   query_height <- getImageInfo(query_image)$height
   ref_height <- getImageInfo(reference_image)$height
   mapCoordinates <- function(xy) {
@@ -3544,7 +3552,7 @@ warpImage <- function(ref_image, query_image, mapping) {
       fine <- NULL
     }
     opencv_mapping <- c(opencv_mapping, list(list(mapping[[k]][[1]], fine)))
-
+      
     # warp image in OpenCV
     if (is_sitk || k == n) {
       query_image <- warpRcppImage(
@@ -3558,7 +3566,7 @@ warpImage <- function(ref_image, query_image, mapping) {
       )
       opencv_mapping <- list()
     }
-
+      
     # warp image in SimpleITK
     if (is_sitk) {
       query_image <- warpSimpleITKImage(
@@ -3570,7 +3578,7 @@ warpImage <- function(ref_image, query_image, mapping) {
       }
     }
   }
-
+  
   if(!is(query_image, "magick-image"))
     query_image <- magick::image_read(query_image)
   query_image
@@ -4328,7 +4336,7 @@ computeAutomatedPairwiseTransform <- function(
       ref_image,
       geometry = magick::geometry_size_percent(100 * ref_scale)
     )
-
+    
     # rotation and flip/flop of images before registration
     rotate_query <- input[[paste0("rotate_", query_label, "_image", cur_map[1])]]
     rotate_ref <- input[[paste0("rotate_", ref_label, "_image", cur_map[2])]]
@@ -5095,7 +5103,7 @@ getNonInteractiveRegistration <- function(
     ssim_map_list[[paste0(i)]] <- list(Coarse = results$coarse_ssim_map,
                                        Fine = results$fine_ssim_map)
     
-    # save alignment stats
+    # save alignment stats 
     alignment_stats_list[[paste0(i)]] <- results$alignment_stats
   }
 

@@ -173,10 +173,10 @@ void warpImage(const cv::Size& ref_size,
                const bool to_canvas){
   
   cv::Mat im_temp;
-
-  // list
+  
+  // list 
   int n = mapping.size();
-
+  
   // the last mapping warps the image to the reference image (unless asked
   // otherwise), the ones before warp it to a square canvas that holds the
   // reference image in any orientation (rotations of 90 and 270 degrees swap
@@ -184,19 +184,19 @@ void warpImage(const cv::Size& ref_size,
   int side = std::max(ref_size.width, ref_size.height);
   cv::Size canvas_size(side, side);
 
-  // iterate over the list
+  // iterate over the list 
   for(int i=0; i<n; i++) {
 
     // the size of the image the current mapping warps to
     cv::Size target = (i == n - 1 && !to_canvas) ? ref_size : canvas_size;
-
+    
     // get the current mapping
     Rcpp::List cur_mapping = mapping[i];
-
+    
     // Get transformation matrix
     cv::Mat h = numericMatrixToMat(cur_mapping[0]);
     if(h.cols > 0){
-
+      
       // transform coordinates
       if(h.rows == 2){
         cv::warpAffine(query_image, im_temp, h, target);
@@ -204,7 +204,7 @@ void warpImage(const cv::Size& ref_size,
         cv::warpPerspective(query_image, im_temp, h, target);
       }
       query_image = im_temp;
-    }
+    } 
     
     // non-rigid warping
     if(cur_mapping[1] != R_NilValue){

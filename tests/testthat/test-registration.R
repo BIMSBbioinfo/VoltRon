@@ -703,6 +703,27 @@ test_that("non-rigid registration on an oriented reference image ends with its o
   expect_equal(reg$mapping_parameters$mapping[["2"]], res$mapping, tolerance = 1e-6)
 })
 
+test_that("points of an assay are mapped in the image space of its own image", {
+
+  # get data
+  data("xenium_data")
+  assay <- vrAssayNames(xenium_data)
+  ref_image <- vrImages(xenium_data)
+  height <- VoltRon:::getImageInfo(ref_image)$height
+
+  # a shift of (10, 20) in the image space (y going down), the registration
+  # image of the query (here shorter) is not the image of the assay
+  mapping <- list(list(rbind(c(1, 0, 10), c(0, 1, 20)), NULL))
+  query_image <- magick::image_blank(689, 300, "black")
+  reg <- suppressMessages(VoltRon:::applyPerspectiveTransform(
+    xenium_data, assay = assay, mapping = mapping,
+    reference_image = ref_image, query_image = query_image
+  ))
+  coords <- vrCoordinates(xenium_data)[, c("x", "y")]
+  registered <- vrCoordinates(reg[[assay]])[rownames(coords), c("x", "y")]
+  expect_equal(unname(colMeans(registered - coords)), c(10, -20), tolerance = 1e-6)
+})
+
 test_that("manual registration moves points as the landmarks", {
 
   # get data
