@@ -13,8 +13,10 @@
     [STalign](https://github.com/JEFworks-Lab/STalign) as implemented in the 
     [RSTalign](https://github.com/BIMSBbioinfo/RSTalign) package (a suggested package) after the 
     coarse alignment (#316).
--   Rotations and flips/flops of images in `registerSpatialData` are now part of the registration mapping, 
+-   Rotations and flips/flops of images in `registerSpatialData` are now part of the registration mapping 
+    (the orientation of the reference image is an additional last matrix, after any non-rigid transformation), 
     which fixes points of 90/270 degree rotated images and the vertical direction of points in manual registration.
+-   `registerSpatialData(interactive = FALSE)` now returns the computed mapping in `mapping_parameters$mapping`.
     
 # VoltRon 0.3.3
 

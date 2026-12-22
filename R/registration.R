@@ -1299,7 +1299,7 @@ getRegisteredObjectNonShiny <- function(
 #' Applying a perspective transformation to the VoltRon object. Mappings, of
 #' both manual and automated registration, map the pixels of the query image
 #' to those of the reference image as they are, any rotation and flip/flop of
-#' the images is a part of the mapping (see \code{foldTransformations}).
+#' the images is a part of the mapping (see \code{foldQueryOrientation}).
 #'
 #' @param object a VoltRon objects
 #' @param mapping a list of transformation matrices
@@ -3208,24 +3208,23 @@ rasterToCoords <- function(coords, params) {
 ####
 
 manageMapping <- function(mappings) {
-  # check if all transformations are homography
-  allHomography <- suppressWarnings(all(lapply(mappings, function(map) {
-    nrow(map[[1]] > 0) && is.null(map[[2]])
-  })))
-  
-  # change the mapping
-  new_mappings <- list()
-  if (allHomography) {
-    mappings <- lapply(mappings, function(map) map[[1]])
-    new_mappings <- list(
-      list(Reduce("%*%", mappings), NULL)
-    )
-  } else {
-    new_mappings <- mappings
+  # mappings of transformation matrices only (no non-rigid transformations)
+  # are multiplied into one, in the order they are applied. The product of
+  # affine (2x3) matrices stays affine
+  matrix_only <- vapply(mappings, function(map) {
+    nrow(map[[1]]) %in% c(2, 3) && is.null(map[[2]])
+  }, logical(1))
+  if (length(mappings) == 0 || !all(matrix_only)) {
+    return(mappings)
   }
-  
-  # return
-  return(new_mappings)
+  mats <- lapply(mappings, function(map) {
+    if (nrow(map[[1]]) == 2) rbind(map[[1]], c(0, 0, 1)) else map[[1]]
+  })
+  h <- Reduce(function(applied, next_mat) next_mat %*% applied, mats)
+  if (all(vapply(mappings, function(map) nrow(map[[1]]) == 2, logical(1)))) {
+    h <- h[1:2, , drop = FALSE]
+  }
+  list(list(h, NULL))
 }
 
 applyMapping <- function(coords, mapping){
@@ -3239,13 +3238,12 @@ applyMapping <- function(coords, mapping){
          'larger or equal than 1, e.g. options(`VoltRon.nthreads` = 4).')
   }
   
-  # mapping
-  mapping_new <- mapping
-  if(!is.null(mapping[[1]][[2]])){
-    if(.is_sitk_transform(mapping[[1]][[2]])){
-      mapping_new[[1]] <- list(mapping[[1]][[1]], NULL)
-      coords <- applyRcppMapping(coords, mapping_new, nthreads)
-      transformation <- mapping[[1]][[2]]
+  # the mappings are applied in order, the transformation matrix and then the
+  # non-rigid transformation of each, TPS transformations in OpenCV
+  for (map in mapping) {
+    transformation <- map[[2]]
+    if(.is_sitk_transform(transformation)){
+      coords <- applyRcppMapping(coords, list(list(map[[1]], NULL)), nthreads)
       if(is.null(transformation[["points"]])){
         # the inverse of the transformation of the image, built when needed 
         # as it is too large to be stored in the mapping
@@ -3258,15 +3256,12 @@ applyMapping <- function(coords, mapping){
         coords <- applySimpleITKMapping(coords, transformation[["points"]],
                                         nthreads)
       }
-    } else if(.is_lddmm_transform(mapping[[1]][[2]])){
-      mapping_new[[1]] <- list(mapping[[1]][[1]], NULL)
-      coords <- applyRcppMapping(coords, mapping_new, nthreads)
-      coords <- applyLDDMMMapping(coords, mapping[[1]][[2]])
+    } else if(.is_lddmm_transform(transformation)){
+      coords <- applyRcppMapping(coords, list(list(map[[1]], NULL)), nthreads)
+      coords <- applyLDDMMMapping(coords, transformation)
     } else {
-      coords <- applyRcppMapping(coords, mapping, nthreads)
+      coords <- applyRcppMapping(coords, list(map), nthreads)
     }
-  } else {
-    coords <- applyRcppMapping(coords, mapping, nthreads)
   }
   coords
 }
@@ -3421,24 +3416,23 @@ getTransformationMatrix <- function(width, height, rotate = 0,
   mat
 }
 
-#' foldTransformations
+#' foldQueryOrientation
 #'
-#' Turn a mapping estimated between rotated and flipped/flopped images into a
-#' mapping between the images as they are: the matrix is multiplied by the
-#' matrix of the query image and the inverse of that of the reference image
-#' (see \code{getTransformationMatrix}), and the landmarks of a TPS, which are
-#' in the space of the transformed reference image, are moved back to the
-#' reference image.
+#' The mapping of automated registration is estimated between the oriented
+#' (rotated and flipped/flopped) query and reference images. The orientation
+#' of the query image is folded into the transformation matrix, so the mapping
+#' starts at the query image as it is and ends at the oriented reference image,
+#' where any non-rigid transformation is estimated. The orientation of the
+#' reference image is undone by an additional transformation matrix at the end
+#' of the mapping, see \code{getReferenceOrientationMapping}.
 #'
 #' @param mapping a list of the transformation matrix (2x3 or 3x3) and the
-#' landmarks of a TPS (or NULL)
-#' @param query_mat the matrix of the query image
-#' @param ref_mat the matrix of the reference image
+#' non-rigid transformation (or NULL)
+#' @param query_mat the matrix of the orientation of the query image, see
+#' \code{getTransformationMatrix}
 #'
 #' @noRd
-foldTransformations <- function(mapping, query_mat, ref_mat) {
-  ref_inv <- solve(ref_mat)
-
+foldQueryOrientation <- function(mapping, query_mat) {
   # transformation matrix, an affine one (2x3) stays affine
   h <- mapping[[1]]
   if (nrow(h) %in% c(2, 3)) {
@@ -3446,23 +3440,64 @@ foldTransformations <- function(mapping, query_mat, ref_mat) {
     if (affine) {
       h <- rbind(h, c(0, 0, 1))
     }
-    h <- ref_inv %*% h %*% query_mat
+    h <- h %*% query_mat
     mapping[[1]] <- if (affine) h[1:2, , drop = FALSE] else h
-  }
-
-  # landmarks of the TPS
-  if (!is.null(mapping[[2]])) {
-    mapping[[2]] <- lapply(mapping[[2]], function(pts) {
-      pts <- cbind(as.matrix(pts), 1) %*% t(ref_inv)
-      pts[, 1:2, drop = FALSE]
-    })
   }
   mapping
 }
 
+#' getReferenceOrientationMapping
+#'
+#' The last transformation of a mapping of automated registration, after any
+#' non-rigid transformation, which takes the oriented (rotated and
+#' flipped/flopped) reference image back to the reference image as it is, see
+#' \code{foldQueryOrientation}.
+#'
+#' @param ref_mat the matrix of the orientation of the reference image, see
+#' \code{getTransformationMatrix}
+#' @param affine if TRUE, the matrix is affine (2x3), otherwise 3x3
+#'
+#' @return a mapping of the inverse of \code{ref_mat} and no non-rigid
+#' transformation, NULL if the reference image is not oriented
+#'
+#' @noRd
+getReferenceOrientationMapping <- function(ref_mat, affine = TRUE) {
+  if (isTRUE(all.equal(ref_mat, diag(3)))) {
+    return(NULL)
+  }
+  ref_inv <- solve(ref_mat)
+  list(if (affine) ref_inv[1:2, , drop = FALSE] else ref_inv, NULL)
+}
+
+#' orientImage
+#'
+#' Rotate (clockwise) and flip/flop an image, in the order of
+#' \code{getTransformationMatrix}
+#'
+#' @param image a magick image or an ImageArray object
+#' @param rotate the clockwise rotation, 0, 90, 180 or 270 degrees
+#' @param flipflop "None", "Flip" (upside down) or "Flop" (left to right)
+#'
+#' @noRd
+orientImage <- function(image, rotate = 0, flipflop = "None") {
+  if (as.numeric(rotate) != 0) {
+    image <- rotateImage(image, as.numeric(rotate))
+  }
+  if (identical(flipflop, "Flip")) {
+    image <- flipImage(image)
+  } else if (identical(flipflop, "Flop")) {
+    image <- flopImage(image)
+  }
+  image
+}
+
 #' warpImage
 #'
-#' Warping a query image given a homography image
+#' Warping a query image given a mapping. The transformations of the mapping
+#' are applied in order, the transformation matrices and TPS transformations
+#' in OpenCV and the B-spline transformations in SimpleITK. LDDMM
+#' transformations only move points, the image only gets the transformation
+#' matrix of the mapping.
 #'
 #' @param ref_image reference image
 #' @param query_image query image
@@ -3488,71 +3523,48 @@ warpImage <- function(ref_image, query_image, mapping) {
     query_image <- magick::image_data(query_image, channels = "rgb")
   }
 
-  # mapping
-  mapping_new <- mapping
-  if(!is.null(mapping[[1]][[2]])){
-    if(.is_sitk_transform(mapping[[1]][[2]])){
-      mapping_new[[1]] <- list(mapping[[1]][[1]], NULL)
-      
-      # warp image in OpenCV
-      query_image <- warpRcppImage(
-        ref_image = ref_image,
-        query_image = query_image,
-        mapping = mapping_new,
-        width1 = dim(ref_image)[2],
-        height1 = dim(ref_image)[3],
-        width2 = dim(query_image)[2],
-        height2 = dim(query_image)[3]
-      )
-      
-      # warp image in SimpleITK
-      if(!is.null(mapping[[1]][[2]])){
-        if(.is_sitk_transform(mapping[[1]][[2]])){
-          query_image <- magick::image_read(query_image)
-          query_image <- warpSimpleITKImage(
-            query_image = query_image,
-            mapping = mapping[[1]][[2]][["image"]]
-          )
-        }
-      }
-    } else if(.is_lddmm_transform(mapping[[1]][[2]])){
-      mapping_new[[1]] <- list(mapping[[1]][[1]], NULL)
-
-      # warp image in OpenCV with the coarse mapping only, LDDMM only moves points
-      query_image <- warpRcppImage(
-        ref_image = ref_image,
-        query_image = query_image,
-        mapping = mapping_new,
-        width1 = dim(ref_image)[2],
-        height1 = dim(ref_image)[3],
-        width2 = dim(query_image)[2],
-        height2 = dim(query_image)[3]
-      )
-    } else {
-      # warp image in OpenCV
-      query_image <- warpRcppImage(
-        ref_image = ref_image,
-        query_image = query_image,
-        mapping = mapping_new,
-        width1 = dim(ref_image)[2],
-        height1 = dim(ref_image)[3],
-        width2 = dim(query_image)[2],
-        height2 = dim(query_image)[3]
-      )      
+  # the image is warped in OpenCV until a B-spline transformation, which is
+  # warped in SimpleITK. Images before the end of the mapping are warped to a
+  # square canvas that holds the reference image in any orientation (rotations
+  # of 90 and 270 degrees swap its width and height)
+  side <- max(dim(ref_image)[2:3])
+  n <- length(mapping)
+  opencv_mapping <- list()
+  for (k in seq_len(n)) {
+    fine <- mapping[[k]][[2]]
+    is_sitk <- .is_sitk_transform(fine)
+    if (is_sitk || .is_lddmm_transform(fine)) {
+      fine <- NULL
     }
-  } else {
+    opencv_mapping <- c(opencv_mapping, list(list(mapping[[k]][[1]], fine)))
+
     # warp image in OpenCV
-    query_image <- warpRcppImage(
-      ref_image = ref_image,
-      query_image = query_image,
-      mapping = mapping_new,
-      width1 = dim(ref_image)[2],
-      height1 = dim(ref_image)[3],
-      width2 = dim(query_image)[2],
-      height2 = dim(query_image)[3]
-    )    
+    if (is_sitk || k == n) {
+      target <- if (k == n) ref_image else array(as.raw(0), c(3, side, side))
+      query_image <- warpRcppImage(
+        ref_image = target,
+        query_image = query_image,
+        mapping = opencv_mapping,
+        width1 = dim(target)[2],
+        height1 = dim(target)[3],
+        width2 = dim(query_image)[2],
+        height2 = dim(query_image)[3]
+      )
+      opencv_mapping <- list()
+    }
+
+    # warp image in SimpleITK
+    if (is_sitk) {
+      query_image <- warpSimpleITKImage(
+        query_image = magick::image_read(query_image),
+        mapping = mapping[[k]][[2]][["image"]]
+      )
+      if (k < n) {
+        query_image <- magick::image_data(query_image, channels = "rgb")
+      }
+    }
   }
-  
+
   if(!is(query_image, "magick-image"))
     query_image <- magick::image_read(query_image)
   query_image
@@ -4377,18 +4389,26 @@ computeAutomatedPairwiseTransform <- function(
       reg[[1]][[2]][[2]] <- reg[[1]][[2]][[2]] * (1 / ref_scale)
     }
 
-    # the mapping is estimated on rotated and flipped/flopped images, these
-    # are folded into the mapping, which then maps the query image to the
-    # reference image as they are
+    # the mapping is estimated between oriented (rotated and flipped/flopped)
+    # images. The orientation of the query image is folded into the
+    # transformation matrix, non-rigid transformations are of the oriented
+    # reference image, which is oriented back by an additional transformation
+    # matrix at the end of the mapping
     query_info <- getImageInfo(query_image)
     ref_info <- getImageInfo(ref_image)
-    reg[[1]] <- foldTransformations(
+    reg[[1]] <- foldQueryOrientation(
       reg[[1]],
       query_mat = getTransformationMatrix(query_info$width, query_info$height,
-                                          rotate_query, flipflop_query),
-      ref_mat = getTransformationMatrix(ref_info$width, ref_info$height,
-                                        rotate_ref, flipflop_ref)
+                                          rotate_query, flipflop_query)
     )
+    ref_orientation <- NULL
+    if (nrow(reg[[1]][[1]]) %in% c(2, 3)) {
+      ref_orientation <- getReferenceOrientationMapping(
+        getTransformationMatrix(ref_info$width, ref_info$height,
+                                rotate_ref, flipflop_ref),
+        affine = nrow(reg[[1]][[1]]) == 2
+      )
+    }
 
     # run SimpleITK or LDDMM as fine registration
     if(.is_fine_nonrigid(nonrigid) &&
@@ -4396,7 +4416,7 @@ computeAutomatedPairwiseTransform <- function(
       tfx <- getFineAutomatedRegistration(
         nonrigid = nonrigid,
         lddmm_params = input$lddmm,
-        ref_image = ref_image,
+        ref_image = orientImage(ref_image, rotate_ref, flipflop_ref),
         query_image = query_image,
         invert_query = input[[paste0(
           "negate_",
@@ -4427,8 +4447,10 @@ computeAutomatedPairwiseTransform <- function(
         tfx$alignment_metrics
     }
     
-    # return transformation matrix and images
-    mapping[[kk]] <- reg[[1]]
+    # return transformation matrix (and the orientation of the reference
+    # image) and images
+    mapping <- c(mapping, list(reg[[1]]),
+                 if (!is.null(ref_orientation)) list(ref_orientation))
     dest_image <- reg$dest_image
     aligned_image <- reg$aligned_image
     alignment_image <- reg$alignment_image
@@ -4623,8 +4645,8 @@ getRcppAutomatedRegistration <- function(
 #' @param query_image query image
 #' @param invert_query invert query image
 #' @param invert_ref invert reference image
-#' @param initial_mapping the coarse mapping, from the query image to the
-#' reference image as they are (rotations and flips/flops are a part of it)
+#' @param initial_mapping the coarse mapping, from the query image as it is
+#' to the (oriented) reference image, see \code{foldQueryOrientation}
 #' @param compute_accuracy Should accuracy metrics be computed ? 
 #' 
 #' @importFrom magick as_EBImage image_read
@@ -4732,9 +4754,9 @@ getSimpleITKAutomatedRegistration <- function(
 #'
 #' Prepare the images of a fine (non-rigid) registration that follows a coarse
 #' one: both images are negated (if asked), the query image is warped with the
-#' coarse mapping onto the reference image as it is (rotations and
-#' flips/flops are a part of the mapping), and the overlap mask and the
-#' accuracy of the coarse alignment are computed
+#' coarse mapping onto the (oriented) reference image (see
+#' \code{foldQueryOrientation}), and the overlap mask and the accuracy of the
+#' coarse alignment are computed
 #'
 #' @noRd
 .prepareFineRegistration <- function(
@@ -5067,9 +5089,17 @@ getNonInteractiveRegistration <- function(
     ssim_map_list[[paste0(i)]] <- list(Coarse = results$coarse_ssim_map,
                                        Fine = results$fine_ssim_map)
     
-    # save alignment stats 
+    # save alignment stats
     alignment_stats_list[[paste0(i)]] <- results$alignment_stats
   }
+
+  # the mappings of this registration replace those of the given mapping
+  # parameters, a mapping for each spatial data set (NULL for the reference)
+  # as in the shiny app
+  mapping <- stats::setNames(vector("list", length(obj_list)),
+                             seq_along(obj_list))
+  mapping[names(registration_mapping_list)] <- registration_mapping_list
+  mapping_parameters$mapping <- mapping
 
   # return the list of registered voltron objects
   return(

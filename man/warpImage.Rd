@@ -14,5 +14,9 @@ warpImage(ref_image, query_image, mapping)
 \item{mapping}{a list of the homography matrices and TPS keypoints}
 }
 \description{
-Warping a query image given a homography image
+Warping a query image given a mapping. The transformations of the mapping
+are applied in order, the transformation matrices and TPS transformations
+in OpenCV and the B-spline transformations in SimpleITK. LDDMM
+transformations only move points, the image only gets the transformation
+matrix of the mapping.
 }

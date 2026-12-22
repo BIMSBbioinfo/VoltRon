@@ -162,28 +162,40 @@ void warpImage(cv::Mat& ref_image,
                Rcpp::List mapping){
   
   cv::Mat im_temp;
-  
-  // list 
+
+  // list
   int n = mapping.size();
-  
-  // iterate over the list 
+
+  // the last mapping warps the image to the reference image, the ones before
+  // warp it to a square canvas that holds the reference image in any
+  // orientation (rotations of 90 and 270 degrees swap its width and height)
+  cv::Mat canvas;
+  if(n > 1){
+    int side = std::max(ref_image.rows, ref_image.cols);
+    canvas = cv::Mat::zeros(side, side, ref_image.type());
+  }
+
+  // iterate over the list
   for(int i=0; i<n; i++) {
-    
+
+    // the image the current mapping warps to
+    cv::Mat& target = (i == n - 1) ? ref_image : canvas;
+
     // get the current mapping
     Rcpp::List cur_mapping = mapping[i];
-    
+
     // Get transformation matrix
     cv::Mat h = numericMatrixToMat(cur_mapping[0]);
     if(h.cols > 0){
-      
+
       // transform coordinates
       if(h.rows == 2){
-        cv::warpAffine(query_image, im_temp, h, ref_image.size()); 
+        cv::warpAffine(query_image, im_temp, h, target.size());
       } else {
-        cv::warpPerspective(query_image, im_temp, h, ref_image.size());    
+        cv::warpPerspective(query_image, im_temp, h, target.size());
       }
       query_image = im_temp;
-    } 
+    }
     
     // non-rigid warping
     if(cur_mapping[1] != R_NilValue){
@@ -205,8 +217,8 @@ void warpImage(cv::Mat& ref_image,
       tps->estimateTransformation(ref_mat, query_mat, matches);
       
       // transform image using trained tps
-      im_temp = warpTPSImage(ref_image, query_image, tps, 
-                             ref_image.rows, ref_image.cols, cv::INTER_LINEAR);
+      im_temp = warpTPSImage(target, query_image, tps,
+                             target.rows, target.cols, cv::INTER_LINEAR);
       
     } else {
       
