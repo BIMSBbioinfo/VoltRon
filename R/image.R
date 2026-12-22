@@ -1590,6 +1590,150 @@ setMethod("vrSegments<-", "vrImage", vrSegmentsReplacevrImage)
 setMethod("vrSegments<-", "vrSpatial", vrSegmentsReplacevrImage)
 
 ####
+# Embedding Images ####
+####
+
+#' getEmbeddingImage
+#'
+#' Populate the image of a pixel-based (tile) VoltRon object with a color-coded
+#' image of an embedding. The default is the first three principal components
+#' (see \link{getPCA}) displayed as the red, green and blue channels of an image,
+#' which summarizes all features of an assay, e.g. all m/z values of a mass
+#' spectrometry imaging data (see \link{importCardinal}), in a single image.
+#' Each pixel of the data is a block of \code{tile.size} by \code{tile.size}
+#' pixels in the image, hence the image fits the coordinates of the tiles.
+#'
+#' @param object a VoltRon object
+#' @param assay assay name (exp: Assay1) or assay class (exp: Visium, Xenium),
+#' see \link{SampleMetadata}.
+#' if NULL, the default assay will be used, see \link{vrMainAssay}.
+#' @param embedding the name of the embedding, e.g. \code{pca}, see \link{vrEmbeddingNames}
+#' @param dims the dimensions of the embedding, either three dimensions
+#' for a RGB image or a single dimension for a gray scale image
+#' @param probs the lower and upper quantiles of each dimension, values outside
+#' are clipped before dimensions are scaled between zero and one
+#' @param background the color of the image where there are no pixels in the data
+#' @param channel the name of the image channel, Default: the name of the embedding
+#'
+#' @details
+#' The signs of principal components are arbitrary, so the same data can result
+#' in images with different colors. The quantiles are calculated using all
+#' assays (sections) in the object, so that images are comparable.
+#' The image is added as a channel, and it becomes the main channel of the assay
+#' if the assay has no image already, see \link{vrImages} and \link{vrMainChannel}.
+#'
+#' @return a VoltRon object, with an image in each assay
+#'
+#' @examples
+#' # a grid of 10 x 8 pixels with 20 features
+#' set.seed(1)
+#' coords <- as.matrix(expand.grid(x = seq(0.5, 9.5), y = seq(0.5, 7.5)))
+#' rownames(coords) <- paste0("pixel", seq_len(nrow(coords)))
+#' data <- matrix(rpois(20 * nrow(coords), 5), nrow = 20,
+#'                dimnames = list(paste0("feature", 1:20), rownames(coords)))
+#' vrobj <- formVoltRon(data, coords = coords, assay.type = "tile",
+#'                      params = list(tile.size = 1))
+#'
+#' # principal components as RGB
+#' vrobj <- getPCA(vrobj, dims = 3)
+#' vrobj <- getEmbeddingImage(vrobj, embedding = "pca", dims = 1:3)
+#' vrImages(vrobj)
+#'
+#' @importFrom stats quantile
+#' @importFrom grDevices col2rgb as.raster
+#' @importFrom magick image_read image_resize
+#'
+#' @export
+getEmbeddingImage <- function(
+  object,
+  assay = NULL,
+  embedding = "pca",
+  dims = seq_len(3),
+  probs = c(0.01, 0.99),
+  background = "black",
+  channel = embedding
+) {
+  # check inputs
+  if (!embedding %in% vrEmbeddingNames(object)) {
+    stop("'", embedding, "' is not among the embeddings of this VoltRon object!")
+  }
+  if (!length(dims) %in% c(1, 3)) {
+    stop("'dims' should have either three dimensions (RGB) or one (gray scale)!")
+  }
+  if (!is.numeric(probs) || length(probs) != 2 || probs[1] >= probs[2] ||
+      any(probs < 0) || any(probs > 1)) {
+    stop("'probs' should be two increasing values between zero and one!")
+  }
+  assay_names <- vrAssayNames(object, assay = assay)
+  if (any(vrAssayTypes(object, assay = assay) != "tile")) {
+    stop("Embedding images are only available for tile (pixel-based) assays!")
+  }
+
+  # get embeddings and scale each dimension between zero and one
+  embeddings <- vrEmbeddings(object, assay = assay, type = embedding, dims = Inf)
+  if (max(dims) > ncol(embeddings)) {
+    stop("The embedding '", embedding, "' has only ", ncol(embeddings), " dimensions!")
+  }
+  embeddings <- embeddings[, dims, drop = FALSE]
+  embeddings <- apply(embeddings, 2, function(x) {
+    limits <- stats::quantile(x, probs = probs, names = FALSE)
+    if (limits[2] > limits[1]) {
+      (pmin(pmax(x, limits[1]), limits[2]) - limits[1]) / (limits[2] - limits[1])
+    } else {
+      rep(0, length(x))
+    }
+  })
+  if (length(dims) == 1) {
+    embeddings <- embeddings[, c(1, 1, 1)]
+  }
+  background <- as.vector(grDevices::col2rgb(background)) / 255
+
+  # for each assay, put pixels in a grid and make the image
+  for (assy in assay_names) {
+    coords <- vrCoordinates(object, assay = assy)
+    tile.size <- vrAssayParams(object[[assy]], param = "tile.size")
+    if (is.null(tile.size)) {
+      stop("Assay '", assy, "' has no 'tile.size' parameter!")
+    }
+
+    # grid positions, the largest y is the top row of the image
+    col <- round((coords[, "x"] - min(coords[, "x"])) / tile.size) + 1
+    row <- round((max(coords[, "y"]) - coords[, "y"]) / tile.size) + 1
+    if (anyDuplicated(paste(col, row))) {
+      stop("Assay '", assy, "' has pixels that share the same position in a grid!")
+    }
+
+    # image, one pixel for each tile
+    img <- array(rep(background, each = max(row) * max(col)),
+                 dim = c(max(row), max(col), 3))
+    for (k in 1:3) {
+      img[cbind(row, col, k)] <- embeddings[rownames(coords), k]
+    }
+    img <- magick::image_read(grDevices::as.raster(img))
+
+    # blocks of tile.size to match the coordinates of tiles
+    img <- magick::image_resize(
+      img,
+      geometry = paste0(
+        max(1, round(max(col) * tile.size)), "x",
+        max(1, round(max(row) * tile.size)), "!"),
+      filter = "point")
+
+    # populate the image
+    assay_object <- object[[assy]]
+    no_image <- vrMainChannel(assay_object) == ""
+    vrImages(assay_object, channel = channel) <- img
+    if (no_image) {
+      vrMainChannel(assay_object) <- channel
+    }
+    object[[assy]] <- assay_object
+  }
+
+  # return
+  return(object)
+}
+
+####
 # Demultiplex Images ####
 ####
 

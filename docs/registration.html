@@ -1331,6 +1331,117 @@ image, the image would be warped with the coarse alignment only.</p>
 <p><br></p>
 </div>
 </div>
+<div id="msi-vs-visium" class="section level1">
+<h1>MSI vs Visium</h1>
+<p>In this use case, we will align the <strong>mass spectrometry imaging
+(MSI)</strong> and <strong>Visium</strong> readouts of a single tissue
+section. The data comes from <strong>Spatial Multimodal Analysis
+(SMA)</strong>, where a section is first measured with MALDI-MSI and
+then with Visium (<a
+href="https://pmc.ncbi.nlm.nih.gov/articles/PMC11251988/">Vicari et al.,
+Nature Biotechnology, 2024</a>). We use the section
+<strong>V11L12-109_A1</strong>, a coronal section of the striatum of a
+6-OHDA mouse model, where MSI is performed with the FMP-10 matrix for
+the detection of dopamine. The readouts of all sections can be
+downloaded from <a href="https://doi.org/10.17632/w7nw4km7xd.1">Mendeley
+Data</a> (<code>sma.zip</code>), which has the Space Ranger output of
+Visium (<code>_RNA/outs</code>) and a table of peak-picked MSI
+intensities (<code>_MSI/*_smamsi.csv</code>) for each section.</p>
+<p>Both readouts are acquired from the same section, hence the alignment
+mostly resolves the different orientations and scales of the two
+modalities. MSI has no microscopy image, so we use a representative
+image of the MSI data, the first three principal components displayed as
+red, green and blue, see the <a
+href="pixelanalysis.html#representative-image">Pixel Analysis</a>
+tutorial.</p>
+<div id="import-visium-and-msi-data" class="section level3">
+<h3>Import Visium and MSI Data</h3>
+<p>We first import the Visium data with
+<strong>importVisium</strong>.</p>
+<pre class="r watch-out"><code>library(VoltRon)
+sma_dir &lt;- &quot;../../data/sma/V11L12-109/V11L12-109_A1/output_data/&quot;
+visium_data &lt;- importVisium(file.path(sma_dir, &quot;V11L12-109_A1_RNA/outs/&quot;), sample_name = &quot;VisiumA1&quot;)</code></pre>
+<p>The MSI table has a row for each pixel, with its x and y coordinates
+(starting from zero) followed by the intensities of m/z values. We
+convert this table into a <a
+href="https://bioconductor.org/packages/Cardinal/">Cardinal</a> object,
+where coordinates start from one. We remove m/z values that are zero in
+all pixels, since PCA cannot use them. We normalize the intensities in
+Cardinal, with the total ion current (TIC) of each pixel, before
+importing them into VoltRon.</p>
+<pre class="r watch-out"><code>library(Cardinal)
+msi &lt;- readMSIData(&quot;../../data/sma/V11L12-109/V11L12-109_A1/sma_cardinal/V11L12-109_A1.imzML&quot;)
+msi &lt;- peakProcess(msi, SNR = 3, tolerance = 20, units = &quot;ppm&quot;)
+msi &lt;- process(normalize(msi, method = &quot;tic&quot;))
+msi_data &lt;- importCardinal(msi, pixel.size = 50)
+msi_data &lt;- flipCoordinates(msi_data)</code></pre>
+<p>The pixel size of MSI in this study is 100 <span
+class="math inline">\(\mu\)</span>m (see the Methods of the paper),
+which is not stored in the table. We import the MSI data with
+<strong>importCardinal</strong> and set the pixel size explicitly. We
+then reduce the dimensionality of pixels with PCA and generate the
+representative image with <strong>getEmbeddingImage</strong>.</p>
+<pre class="r watch-out"><code>msi_data &lt;- importCardinal(msi, pixel.size = 100, sample_name = &quot;MSIA1&quot;)
+msi_data &lt;- getPCA(msi_data, dims = 10)
+msi_data &lt;- getEmbeddingImage(msi_data, embedding = &quot;pca&quot;, dims = 1:3)</code></pre>
+<p>Before moving on to image alignment, we can inspect both images with
+the <strong>vrImages</strong> function.</p>
+<pre class="r watch-out"><code>vrImages(visium_data)
+vrImages(msi_data)</code></pre>
+<p><br></p>
+</div>
+<div id="image-alignment" class="section level3">
+<h3>Image Alignment</h3>
+<p>We align the images and coordinates of both assays with the
+<strong>registerSpatialData</strong> function. The order of the objects
+in the list matters: with two objects, <strong>the first one is the
+reference</strong>. Hence the MSI data (query) is aligned onto the
+Visium data (reference).</p>
+<pre class="r watch-out"><code>msi_reg &lt;- registerSpatialData(object_list = list(visium_data, msi_data))</code></pre>
+<p>In the app, we need to take care of the following:</p>
+<ul>
+<li>The tissue is <strong>portrait in the MSI image but landscape in the
+Visium image</strong>, hence the query image needs to be rotated (90 or
+270 degrees, and flipped if needed) with the image manipulation tools
+above the image, so that both images are in the same orientation.</li>
+<li>The H&amp;E and the representative MSI image are <strong>different
+modalities</strong>, so the automated alignment may not find enough
+matching keypoints. In that case, use the manual alignment and select
+landmarks such as the outline of the section and the ventricles.</li>
+<li>The <strong>Scale Parameter</strong> of an image can be lowered to
+accelerate the alignment of large images. The MSI image here has 5200 x
+6900 pixels.</li>
+</ul>
+<p>You can save the parameters (or the selected keypoints) and reproduce
+the alignment without using the app.</p>
+<pre class="r watch-out"><code>mapping_parameters &lt;- msi_reg$mapping_parameters
+msi_reg &lt;- registerSpatialData(object_list = list(visium_data, msi_data),
+                               mapping_parameters = mapping_parameters,
+                               interactive = FALSE)</code></pre>
+<p>The accuracy metrics of the alignment are also returned.</p>
+<pre class="r watch-out"><code>msi_reg$accuracy_metrics$metrics</code></pre>
+<p><br></p>
+</div>
+<div id="combine-voltron-object-1" class="section level3">
+<h3>Combine VoltRon object</h3>
+<p>We can now combine both objects into one VoltRon object. Both
+readouts are from the same section, hence we define them as the same
+sample. The registered spatial coordinate system of the MSI assay
+(<strong>main_reg</strong>) is its default coordinate system now.</p>
+<pre class="r watch-out"><code>merge_list &lt;- msi_reg$registered_spat
+VRBlock &lt;- merge(merge_list[[1]], merge_list[-1], samples = &quot;SMA&quot;)
+VRBlock
+vrSpatialNames(VRBlock, assay = &quot;all&quot;)</code></pre>
+<p>To check the alignment, we can plot the total counts of Visium spots
+and the total intensity of MSI pixels. Both show the tissue, and they
+should overlap when the datasets are aligned.</p>
+<pre class="r watch-out"><code>library(patchwork)
+g1 &lt;- vrSpatialFeaturePlot(VRBlock, assay = &quot;Visium&quot;, features = &quot;Count&quot;, crop = FALSE)
+g2 &lt;- vrSpatialFeaturePlot(VRBlock, assay = &quot;MSI&quot;, features = &quot;Count&quot;, crop = FALSE)
+g1 | g2</code></pre>
+<p><br></p>
+</div>
+</div>
 
 
 

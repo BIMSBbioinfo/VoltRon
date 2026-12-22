@@ -266,3 +266,107 @@ vrSpatialPlot(Xen_R1_image_subset, group.by = "Cluster_kmeans", alpha = 0.5)
 ```
 
 <img width="70%" height="70%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/pixel_dinov2_spatial_subset.png" class="center">
+
+</br>
+
+# Mass Spectrometry Imaging
+
+Mass spectrometry imaging (MSI) technologies, such as MALDI and DESI, acquire a mass spectrum at each pixel of a regular grid, which makes MSI datasets (e.g. metabolomics or lipidomics) pixel-based as well. Here, we analyze an MSI dataset imported as a VoltRon object (`msi_data`) with the **importCardinal** function, see the [Importing Spatial Data](importingdata.html) tutorial. In this object, each pixel is a spatial point (tile) and each m/z value is a feature.
+
+<br>
+
+We read MSI data (imzML or Analyze files) with the [Cardinal](https://bioconductor.org/packages/Cardinal/) package, and convert the resulting `MSImagingExperiment` object into a VoltRon object with the **importCardinal** function.
+
+```{r eval = FALSE, class.source="watch-out"}
+library(Cardinal)
+msi <- readMSIData("V11L12-109_A1.imzML")
+```
+
+VoltRon needs the same set of m/z features in every pixel. If your spectra are in profile mode, or the m/z values are not shared across pixels, we should peak pick and align them in Cardinal first (see **peakProcess**, **peakAlign** and **peakBin**). 
+
+```{r eval = FALSE, class.source="watch-out"}
+msi <- peakProcess(msi, SNR = 3, tolerance = 20, units = "ppm")
+```
+
+Intensities are imported as they are, so we normalize them in Cardinal before the import. Here, the spectrum of each pixel is divided by its total ion current (TIC) with **normalize**, which is applied with **process**.
+
+```{r eval = FALSE, class.source="watch-out"}
+msi <- process(normalize(msi, method = "tic"))
+```
+
+The **pixel.size** parameter is the size of a pixel in microns (e.g. from the imzML file or the instrument settings), which is used to scale the coordinates of pixels and the size of tiles. Otherwise, coordinates are in pixel units.
+
+```{r eval = FALSE, class.source="watch-out"}
+library(VoltRon)
+msi_data <- importCardinal(msi, pixel.size = 50)
+msi_data
+```
+
+```
+VoltRon Object 
+run0: 
+  Layers: Section1 
+Assays: MSI(Main) 
+Features: mz(Main) 
+```
+
+## Ion Images
+
+Features are named after their m/z values. We can visualize the spatial distribution of an ion, i.e. an ion image, with **vrSpatialFeaturePlot**. Here, we select the feature that is the closest to an m/z value of interest.
+
+```{r eval = FALSE, class.source="watch-out"}
+mz.values <- as.numeric(sub("mz-", "", vrFeatures(msi_data)))
+mz.of.interest <- 800
+feature <- vrFeatures(msi_data)[which.min(abs(mz.values - mz.of.interest))]
+vrSpatialFeaturePlot(msi_data, features = feature)
+```
+
+VoltRon also stores the total intensity of each pixel in the `Count` metadata column. After the TIC normalization in Cardinal, this is the same for all pixels, except for the empty pixels (zero), which are usually outside the tissue.
+
+```{r eval = FALSE, class.source="watch-out"}
+vrSpatialFeaturePlot(msi_data, features = "Count")
+```
+
+<br>
+
+## Dimensionality Reduction
+
+The intensities were already normalized in Cardinal, so we directly reduce the dimensionality of pixels using PCA and UMAP, similar to the analysis of image tiles above.
+
+```{r eval = FALSE, class.source="watch-out"}
+msi_data <- getPCA(msi_data, dims = 10)
+msi_data <- getUMAP(msi_data, dims = 1:10)
+```
+
+<br>
+
+## Representative Image
+
+The hundreds of m/z features of an MSI dataset can be summarized in a single image, e.g. to align the MSI data with a histology image of the same tissue. Color-coded overview images of dimensionality reductions (e.g. PCA, t-SNE) have been used for this purpose, see [Fonville et al. 2013](https://doi.org/10.1021/ac302330a) and [Abdelmoula et al. 2014](https://doi.org/10.1021/ac502170f). With **getEmbeddingImage**, we display the first three principal components as the red, green and blue channels of an image and add it to the VoltRon object.
+
+```{r eval = FALSE, class.source="watch-out"}
+msi_data <- getEmbeddingImage(msi_data, embedding = "pca", dims = 1:3)
+```
+
+The image is stored as a channel (named `pca` here) and becomes the main channel of the assay if it has no image, see **vrImages** and **vrMainChannel**. Each pixel of the data is a block of `tile.size` by `tile.size` pixels in the image, so the image fits the coordinates of the pixels. The values of each component are clipped at the 1% and 99% quantiles (`probs`) and scaled between zero and one. Note that the signs of principal components are arbitrary, so the colors may differ between runs and datasets.
+
+```{r eval = FALSE, class.source="watch-out"}
+vrImages(msi_data)
+```
+
+<br>
+
+## Clustering
+
+Pixels can then be clustered using the graph clustering approaches, and the clusters can be visualized over the tissue and the embedding.
+
+```{r eval = FALSE, class.source="watch-out"}
+msi_data <- getClusters(msi_data, nclus = 5, label = "Clusters", method = "kmeans")
+```
+
+```{r eval = FALSE, class.source="watch-out"}
+library(patchwork)
+g1 <- vrSpatialPlot(msi_data, group.by = "Clusters")
+g2 <- vrEmbeddingPlot(msi_data, embedding = "umap", group.by = "Clusters")
+g1 | g2
+```

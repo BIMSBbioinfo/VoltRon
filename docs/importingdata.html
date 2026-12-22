@@ -1280,6 +1280,54 @@ vrImages(vr_object, spatial = &quot;MELC&quot;, channel = &quot;CD45&quot;)</cod
 </table>
 <p></br></p>
 </div>
+<div id="mass-spectrometry-imaging-cardinal" class="section level2">
+<h2>Mass Spectrometry Imaging (Cardinal)</h2>
+<p>Mass spectrometry imaging (MSI) technologies, such as MALDI and DESI,
+measure metabolites, lipids or peptides directly from tissue sections. A
+mass spectrum is acquired at each position of a regular grid, hence the
+readout is a <strong>pixel-based</strong> dataset with an intensity for
+every pixel and m/z feature. VoltRon represents these datasets with the
+<strong>tile</strong> assay type, as it does for the pixels of images
+(see <a href="pixelanalysis.html">Analysis of Images</a>), where each
+pixel is a spatial point and each m/z value is a feature.</p>
+<p>We read MSI data (imzML or Analyze files) with the <a
+href="https://bioconductor.org/packages/Cardinal/">Cardinal</a> package,
+and convert the resulting <code>MSImagingExperiment</code> object into a
+VoltRon object with the <strong>importCardinal</strong> function.</p>
+<pre class="r watch-out"><code>library(Cardinal)
+msi &lt;- readMSIData(&quot;sample.imzML&quot;)</code></pre>
+<p>VoltRon needs the same set of m/z features in every pixel. If your
+spectra are in profile mode, or the m/z values are not shared across
+pixels, we should peak pick and align them in Cardinal first (see
+<strong>peakProcess</strong>, <strong>peakAlign</strong> and
+<strong>peakBin</strong>).</p>
+<pre class="r watch-out"><code>msi &lt;- peakProcess(msi, SNR = 3, tolerance = 20, units = &quot;ppm&quot;)</code></pre>
+<p>The <strong>pixel.size</strong> parameter is the size of a pixel in
+microns (e.g. from the imzML file or the instrument settings), which is
+used to scale the coordinates of pixels and the size of tiles.
+Otherwise, coordinates are in pixel units.</p>
+<pre class="r watch-out"><code>library(VoltRon)
+msi_data &lt;- importCardinal(msi, pixel.size = 50)
+msi_data</code></pre>
+<pre><code>VoltRon Object 
+run0: 
+  Layers: Section1 
+Assays: MSI(Main) 
+Features: mz(Main) </code></pre>
+<p>Features are named after their m/z values
+(e.g. <code>mz-800.0142</code>), the pixel metadata of Cardinal is
+stored in the metadata of the VoltRon object, and the orientation of the
+tissue is the same as in Cardinal’s <strong>image</strong> function. For
+the visualization and analysis of MSI datasets, see the <a
+href="pixelanalysis.html#Mass_Spectrometry_Imaging">Mass Spectrometry
+Imaging</a> section of the Image Tiles/Pixels tutorial.</p>
+<p><strong>importCardinal</strong> imports a single run of an MSI
+experiment. If a Cardinal object contains several runs, the runs can be
+imported one by one (e.g. after selecting them with
+<strong>subsetPixels</strong>) and combined with
+<strong>merge</strong>.</p>
+<p></br></p>
+</div>
 <div id="multiplex-if-qupath" class="section level2">
 <h2>Multiplex IF (QuPath)</h2>
 <p>VoltRon supports the analysis of clustering cells captured from
