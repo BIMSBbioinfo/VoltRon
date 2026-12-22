@@ -11,7 +11,8 @@ vrNeighbourhoodEnrichment(
   graph.type = "delaunay",
   num.sim = 1000,
   seed = 1,
-  verbose = TRUE
+  verbose = TRUE,
+  combine.assays = FALSE
 )
 }
 \arguments{
@@ -29,6 +30,10 @@ if NULL, the default assay will be used, see \link{vrMainAssay}.}
 \item{seed}{seed}
 
 \item{verbose}{verbose}
+
+\item{combine.assays}{if TRUE, a single test is conducted across all assays (e.g. fields of view). 
+Neighborhoods are found within each assay, and the number of neighbors of each pair of groups is summed 
+across assays before calculating permutation statistics.}
 }
 \description{
 Conduct Neighborhood enrichment test for pairs of clusters for all assays

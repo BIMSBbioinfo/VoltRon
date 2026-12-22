@@ -2642,7 +2642,8 @@ addGraph <- function(graph, coords, background) {
 #' Plotting results of \link{vrNeighbourhoodEnrichment}
 #'
 #' @param results The results from \link{vrNeighbourhoodEnrichment}
-#' @param assay assay name (exp: Assay1), see \link{SampleMetadata}.
+#' @param assay assay name (exp: Assay1), see \link{SampleMetadata}, i.e. the \code{AssayID} column of \code{results}.
+#' Can be NULL if \code{results} have a single \code{AssayID}, e.g. results of \code{combine.assays = TRUE}.
 #' @param type the type of spatial test. Either "assoc" for association 
 #' test or "segreg" for segregation test
 #'
@@ -2662,14 +2663,21 @@ vrNeighbourhoodEnrichmentPlot <- function(
   }
 
   # get assay names
+  uni_assay <- unique(results$AssayID)
   if (!is.null(assay)) {
     if (length(assay) > 1) {
       stop(
         "Spatial enrichment plots of only one Assay can be visualized at a time"
       )
     }
+    if (!assay %in% uni_assay) {
+      stop("'", assay, "' is not in the results, available: ",
+           paste(uni_assay, collapse = "; "))
+    }
+  } else if(length(uni_assay) > 1){
+    stop("assay should be defined, e.g. assay == 'Assay1'") 
   } else {
-    stop("assay should be defined, e.g. assay == 'Assay1'")
+    assay <- uni_assay
   }
   results <- results[results$AssayID == assay, ]
 
@@ -2714,6 +2722,10 @@ vrNeighbourhoodEnrichmentPlot <- function(
         which(results$cell1[i] == entities)
       ] <- ifelse(type == "assoc", results$value[i], -1 * results$value[i])
   }
+
+  # pairs of groups that are never neighbors are not in the results
+  mat[is.na(mat)] <- 0
+  mat_padj[is.na(mat_padj)] <- 1
 
   # color fun
   limits <- c(0, round(quantile(mat[mat > 0], probs = 0.99), 2))
