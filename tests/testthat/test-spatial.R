@@ -275,6 +275,10 @@ test_that("neighborhood analysis combined across assays", {
                                             combine.assays = TRUE)
   expect_equal(unique(results_comb$AssayID), "Assay1,Assay2")
   expect_equal(unique(results_comb$Sample), "XeniumR1,Sample2")
+  expect_identical(colnames(results_comb), colnames(results))
+  expect_equal(unique(results[, c("AssayID", "Sample")]),
+               data.frame(AssayID = c("Assay1", "Assay2"), Sample = c("XeniumR1", "Sample2")),
+               ignore_attr = TRUE)
   key1 <- paste(res1$from_value, res1$to_value)
   key_comb <- paste(results_comb$from_value, results_comb$to_value)
   expect_setequal(key_comb, key1)

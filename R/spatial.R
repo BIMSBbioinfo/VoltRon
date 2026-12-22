@@ -271,7 +271,6 @@ vrNeighbourhoodEnrichment <- function(object, assay = NULL, group.by = NULL, gra
       message("Testing Neighborhood Enrichment of '", 
               paste(cur_group.by, collapse = ", ") ,"' for '", 
               paste(assy, collapse = ", "), "'")
-    object_subset <- subsetVoltRon(object, assays = assy)
     res <- vrNeighbourhoodEnrichmentSingle(
       object,
       blocks = list(assy),
@@ -286,7 +285,7 @@ vrNeighbourhoodEnrichment <- function(object, assay = NULL, group.by = NULL, gra
                          data.frame(
                            res,
                            AssayID = paste(assy, collapse = ","),
-                           unique(object_subset$Sample),
+                           Sample = paste(unique(sample.metadata[assy, "Sample"]), collapse = ","),
                            row.names = NULL
                          )
                        )
