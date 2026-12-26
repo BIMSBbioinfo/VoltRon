@@ -931,21 +931,21 @@ sma_dir <- "../../data/sma/V11L12-109/V11L12-109_A1/output_data/"
 visium_data <- importVisium(file.path(sma_dir, "V11L12-109_A1_RNA/outs/"), sample_name = "VisiumA1")
 ```
 
-The MSI table has a row for each pixel, with its x and y coordinates (starting from zero) followed by the intensities of m/z values. We convert this table into a [Cardinal](https://bioconductor.org/packages/Cardinal/) object, where coordinates start from one. We remove m/z values that are zero in all pixels, since PCA cannot use them. We normalize the intensities in Cardinal, with the total ion current (TIC) of each pixel, before importing them into VoltRon.
+The MSI table has a row for each pixel, with its x and y coordinates (starting from zero) followed by the intensities of m/z values. We convert this table into a [Cardinal](https://bioconductor.org/packages/Cardinal/) object, where coordinates start from one. We remove m/z values that are zero in all pixels, since PCA cannot use them. The intensities of this table are already normalized by the root mean square (RMS) of each pixel in SCiLS Lab (see the [scripts](https://github.com/marcovito/sma) of the study), hence we do not normalize them again in Cardinal.
 
 ```{r eval = FALSE, class.source="watch-out"}
 library(Cardinal)
 msi <- readMSIData("../../data/sma/V11L12-109/V11L12-109_A1/sma_cardinal/V11L12-109_A1.imzML")
 msi <- peakProcess(msi, SNR = 3, tolerance = 20, units = "ppm")
-msi <- process(normalize(msi, method = "tic"))
 msi_data <- importCardinal(msi, pixel.size = 50)
 msi_data <- flipCoordinates(msi_data)
 ```
 
-The pixel size of MSI in this study is 100 $\mu$m (see the Methods of the paper), which is not stored in the table. We import the MSI data with **importCardinal** and set the pixel size explicitly. We then reduce the dimensionality of pixels with PCA and generate the representative image with **getEmbeddingImage**.
+The pixel size of MSI in this study is 100 $\mu$m (see the Methods of the paper), which is not stored in the table. We import the MSI data with **importCardinal** and set the pixel size explicitly. The MSI grid is a rectangle, hence it also includes pixels outside of the tissue which have no intensity (a **Count** of zero). We remove them, so that they do not dominate the principal components. Other pixels outside of the tissue may still have a signal, which the study removed with thresholds on the principal components that were selected by visual inspection. We then reduce the dimensionality of pixels with PCA and generate the representative image with **getEmbeddingImage**.
 
 ```{r eval = FALSE, class.source="watch-out"}
 msi_data <- importCardinal(msi, pixel.size = 100, sample_name = "MSIA1")
+msi_data <- subset(msi_data, Count > 0)
 msi_data <- getPCA(msi_data, dims = 10)
 msi_data <- getEmbeddingImage(msi_data, embedding = "pca", dims = 1:3)
 ```
@@ -1001,12 +1001,12 @@ VRBlock
 vrSpatialNames(VRBlock, assay = "all")
 ```
 
-To check the alignment, we can plot the total counts of Visium spots and the total intensity of MSI pixels. Both show the tissue, and they should overlap when the datasets are aligned.
+To check the alignment, we can plot the total counts of Visium spots and the total intensity of MSI pixels. Both show the tissue, and they should overlap when the datasets are aligned. After the registration, MSI pixels are rotated and stretched, hence they are no longer on a regular grid and cannot be drawn as a raster (which exhausts the memory). We set **n.tile** to draw them as binned tiles instead.
 
 ```{r class.source="watch-out", eval = FALSE}
 library(patchwork)
 g1 <- vrSpatialFeaturePlot(VRBlock, assay = "Visium", features = "Count", crop = FALSE)
-g2 <- vrSpatialFeaturePlot(VRBlock, assay = "MSI", features = "Count", crop = FALSE)
+g2 <- vrSpatialFeaturePlot(VRBlock, assay = "MSI", features = "Count", crop = FALSE, n.tile = 100)
 g1 | g2
 ```
 
