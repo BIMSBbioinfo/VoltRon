@@ -46,9 +46,12 @@ dependencies of VoltRon that facilitates on-disk support.
 
 ```{r class.source="watch-out", eval = FALSE}
 devtools::install_github("BIMSBbioinfo/VoltRonStore")
+library(VoltRonStore)
 library(BPCells)
 library(ImageArray)
 ```
+
+The **saveVoltRon** and **loadVoltRon** functions used below are provided by VoltRonStore.
 
 <br>
 

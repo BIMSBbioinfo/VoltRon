@@ -88,8 +88,9 @@ sudo apt-get install libopencv-dev
 
 ### VoltRonStore
 
-VoltRon incorporates `VoltRonStore` package to install dependencies necessary to run VoltRon objects on disk for large images and data matrices.
-The script below will install dependencies such `BPCells`, `ImageArray`, `HDF5DataFrame` etc.
+On-disk support of VoltRon objects for large images and data matrices, i.e. `saveVoltRon()` and `loadVoltRon()`, is provided by the `VoltRonStore` package, 
+which also installs the dependencies necessary to run VoltRon objects on disk.
+The script below will install `VoltRonStore` and dependencies such `BPCells`, `ImageArray`, `HDF5DataFrame` etc.
 
 ``` r
 if (!require("devtools", quietly = TRUE))

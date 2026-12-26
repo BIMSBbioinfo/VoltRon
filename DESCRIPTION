@@ -55,7 +55,6 @@ Collate:
     'interactive.R'
     'metadata.R'
     'objects.R'
-    'ondisk.R'
     'processing.R'
     'registration.R'
     'sample.R'
@@ -71,13 +70,8 @@ Suggests:
     DelayedMatrixStats,
     BiocParallel,
     rhdf5,
-    Rarr,
-    ZarrArray,
-    VoltRonStore (>= 0.1.2),
+    VoltRonStore (>= 0.2.0),
     BPCells,
-    HDF5Array,
-    HDF5DataFrame,
-    ZarrDataFrame,
     ImageArray,
     SpatialExperiment,
     SingleCellExperiment,
@@ -107,8 +101,6 @@ Remotes:
     BIMSBbioinfo/VoltRonStore,
     bnprks/BPCells/r@v0.3.0,
     BIMSBbioinfo/VoltRon,
-    BIMSBbioinfo/HDF5DataFrame,
-    BIMSBbioinfo/ZarrDataFrame,
     BIMSBbioinfo/RSTalign
 Config/testthat/edition: 3
 LazyData: true
