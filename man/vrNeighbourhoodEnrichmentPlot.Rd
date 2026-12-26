@@ -13,7 +13,8 @@ vrNeighbourhoodEnrichmentPlot(
 \arguments{
 \item{results}{The results from \link{vrNeighbourhoodEnrichment}}
 
-\item{assay}{assay name (exp: Assay1), see \link{SampleMetadata}.}
+\item{assay}{assay name (exp: Assay1), see \link{SampleMetadata}, i.e. the \code{AssayID} column of \code{results}.
+Can be NULL if \code{results} have a single \code{AssayID}, e.g. results of \code{combine.assays = TRUE}.}
 
 \item{type}{the type of spatial test. Either "assoc" for association 
 test or "segreg" for segregation test}

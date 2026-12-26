@@ -995,7 +995,8 @@ usage of data analysis and clustering. We can save the object on disk and
 continue analysis which will potentially increase the clustering speed.
 
 ```{r eval = FALSE, class.source="watch-out"}
-xen_tonsil <- saveVoltRon(xen_tonsil, 
+library(VoltRonStore)
+xen_tonsil <- saveVoltRon(xen_tonsil,
                                format = "HDF5VoltRon", 
                                output = "data/OnDisk/Xenium_IF", 
                                replace = TRUE)

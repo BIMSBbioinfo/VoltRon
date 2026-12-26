@@ -9,7 +9,7 @@ warpSimpleITKImage(query_image, mapping)
 \arguments{
 \item{query_image}{query image}
 
-\item{mapping}{a named list of Elastix transform parameters, i.e. the 
+\item{mapping}{a named list of Elastix transform parameters, i.e. the
 \code{image} element of the SimpleITK transformation stored in a mapping}
 }
 \description{

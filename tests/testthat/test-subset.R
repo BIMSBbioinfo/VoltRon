@@ -94,21 +94,24 @@ test_that("subset metadata (data.frame)", {
 })
 
 test_that("subset metadata (on-disk)", {
-  
+
+  # on-disk support is provided by VoltRonStore
+  skip_if_not_installed("VoltRonStore", minimum_version = "0.2.0")
+
   # get data
   data("merged_object")
-  
+
   # create dir
   dir.create(td <- tempfile())
   output_h5ad <- paste0(td, "/xenium_data_h5_test")
-  
+
   # on disk object
-  merged_object2 <- saveVoltRon(merged_object, 
-                                output = output_h5ad, 
-                                format = "HDF5VoltRon", 
-                                replace = TRUE, 
-                                verbose = FALSE)
-  merged_object2 <- loadVoltRon(dir = output_h5ad)
+  merged_object2 <- VoltRonStore::saveVoltRon(merged_object,
+                                              output = output_h5ad,
+                                              format = "HDF5VoltRon",
+                                              replace = TRUE,
+                                              verbose = FALSE)
+  merged_object2 <- VoltRonStore::loadVoltRon(dir = output_h5ad)
   
   # subset DataFrame, features
   md <- Metadata(merged_object2, assay = "Assay2")
