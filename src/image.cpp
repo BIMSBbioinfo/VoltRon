@@ -127,7 +127,7 @@ void scaledDrawMatches(cv::Mat im1, std::vector<cv::KeyPoint> &keypoints1,
   drawMatches(im1, keypoints1, im2, keypoints2, top_matches, imMatches);
 }
 
-cv::Mat warpTPSImage(cv::Mat& ref_image, 
+cv::Mat warpTPSImage(const cv::Size& ref_size,
                      cv::Mat& query_image, 
                      Ptr<ThinPlateSplineShapeTransformer>& tps, 
                      const int border_y,
@@ -150,24 +150,45 @@ cv::Mat warpTPSImage(cv::Mat& ref_image,
 
   // resize image
   query_image_reg  = query_image_reg(
-    cv::Range(0,ref_image.size().height), 
-    cv::Range(0,ref_image.size().width));
+    cv::Range(0,ref_size.height),
+    cv::Range(0,ref_size.width));
   
   // return 
   return query_image_reg.clone();
 }
 
-void warpImage(cv::Mat& ref_image, 
+cv::Mat warpTPSImage(cv::Mat& ref_image,
+                     cv::Mat& query_image,
+                     Ptr<ThinPlateSplineShapeTransformer>& tps,
+                     const int border_y,
+                     const int border_x,
+                     const int interpolation){
+  return warpTPSImage(ref_image.size(), query_image, tps,
+                      border_y, border_x, interpolation);
+}
+
+void warpImage(const cv::Size& ref_size,
                cv::Mat& query_image, 
-               Rcpp::List mapping){
+               Rcpp::List mapping,
+               const bool to_canvas){
   
   cv::Mat im_temp;
   
   // list 
   int n = mapping.size();
   
+  // the last mapping warps the image to the reference image (unless asked
+  // otherwise), the ones before warp it to a square canvas that holds the
+  // reference image in any orientation (rotations of 90 and 270 degrees swap
+  // its width and height)
+  int side = std::max(ref_size.width, ref_size.height);
+  cv::Size canvas_size(side, side);
+
   // iterate over the list 
   for(int i=0; i<n; i++) {
+
+    // the size of the image the current mapping warps to
+    cv::Size target = (i == n - 1 && !to_canvas) ? ref_size : canvas_size;
     
     // get the current mapping
     Rcpp::List cur_mapping = mapping[i];
@@ -178,9 +199,9 @@ void warpImage(cv::Mat& ref_image,
       
       // transform coordinates
       if(h.rows == 2){
-        cv::warpAffine(query_image, im_temp, h, ref_image.size()); 
+        cv::warpAffine(query_image, im_temp, h, target);
       } else {
-        cv::warpPerspective(query_image, im_temp, h, ref_image.size());    
+        cv::warpPerspective(query_image, im_temp, h, target);
       }
       query_image = im_temp;
     } 
@@ -205,8 +226,8 @@ void warpImage(cv::Mat& ref_image,
       tps->estimateTransformation(ref_mat, query_mat, matches);
       
       // transform image using trained tps
-      im_temp = warpTPSImage(ref_image, query_image, tps, 
-                             ref_image.rows, ref_image.cols, cv::INTER_LINEAR);
+      im_temp = warpTPSImage(target, query_image, tps,
+                             target.height, target.width, cv::INTER_LINEAR);
       
     } else {
       
@@ -218,21 +239,20 @@ void warpImage(cv::Mat& ref_image,
   }
 }
   
+// warp the query image onto the reference image, of which only the size
+// (width1, height1) is needed, or onto the square canvas of warpImage
 // [[Rcpp::export]]
-Rcpp::RawVector warpRcppImage(Rcpp::RawVector ref_image, 
-                              Rcpp::RawVector query_image, 
+Rcpp::RawVector warpRcppImage(Rcpp::RawVector query_image,
                               Rcpp::List mapping,
                               const int width1, const int height1,
-                              const int width2, const int height2)
+                              const int width2, const int height2,
+                              const bool to_canvas = false)
 {
-  // Read reference image
-  cv::Mat imReference = imageToMat(ref_image, width1, height1);
-  
   // Read image to be aligned
   cv::Mat im = imageToMat(query_image, width2, height2);
   
   // warp image
-  warpImage(imReference, im, mapping);
+  warpImage(cv::Size(width1, height1), im, mapping, to_canvas);
   
   // return
   return matToImage(im);

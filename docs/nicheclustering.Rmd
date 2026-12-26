@@ -546,7 +546,8 @@ length(vrSpatialPoints(vr_openst))
 VoltRon provide utilities to store **(i)** large images and **(ii)** large feature vs observation matrices on disk for decreased memory consumption. We use the **saveVoltRon** function to determine a location for large data matrices to be stored. We choose **HDF5VoltRon** as the format, indicating the feature profiles of these 1 million cells to be stored in a separate .h5 file in the **output**.
 
 ```{r eval = FALSE, class.source="watch-out"}
-vr_openst <- saveVoltRon(vr_openst, 
+library(VoltRonStore)
+vr_openst <- saveVoltRon(vr_openst,
                          format = "HDF5VoltRon", 
                          output = "data/OnDisk/OpenST/mln3d/", 
                          replace = TRUE)
