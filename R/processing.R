@@ -156,54 +156,95 @@ setMethod("normalizeData", "vrAssayV2", .normalizeDatavrAssay)
 #' @export
 setMethod("normalizeData", "VoltRon", .normalizeDataVoltRon)
 
-LogNorm <- function(rawdata, coldepth, sizefactor) {
-  if (inherits(rawdata, "IterableMatrix")) {
-    if (!requireNamespace("BPCells")) {
-      stop(
-        "You have to install BPCells!: 
-           remotes::install_github('bnprks/BPCells/r')"
-      )
-    }
-    normdata <- BPCells::t(BPCells::t(rawdata) / coldepth)
-    normdata <- BPCells::log1p_slow(normdata * sizefactor)
-  } else if (inherits(rawdata, "DelayedArray")) {
-    if (!requireNamespace("DelayedArray")) {
-      stop(
-        "You have to install DelayedArray!: 
-           BiocManager::install('DelayedArray')"
-      )
-    }
-    normdata <- t(t(rawdata) / coldepth)
-    normdata <- log(normdata * sizefactor + 1)
-  } else {
-    normdata <- sweep(rawdata, 2L, coldepth, FUN = "/")
-    normdata <- log(normdata * sizefactor + 1)
+# on-disk backends are optional (Suggests), check them before use
+.requirePackage <- function(pkg, install) {
+  if (!requireNamespace(pkg)) {
+    stop("You have to install ", pkg, "!:\n  ", install, call. = FALSE)
   }
-  return(normdata)
 }
 
-getDivideSweep <- function(rawdata, divisor) {
-  if (inherits(rawdata, "IterableMatrix")) {
-    if (!requireNamespace("BPCells")) {
-      stop(
-        "You have to install BPCells!: 
-           remotes::install_github('bnprks/BPCells/r')"
-      )
-    }
-    return(BPCells::t(BPCells::t(rawdata) / divisor))
-  } else if (inherits(rawdata, "DelayedArray")) {
-    if (!requireNamespace("DelayedArray")) {
-      stop(
-        "You have to install DelayedArray!: 
-           BiocManager::install('DelayedArray')"
-      )
-    }
-    return(t(t(rawdata) / divisor))
-  } else {
-    return(sweep(rawdata, 2L, divisor, FUN = "/"))
-  }
-  return(rawdata)
+.requireBPCells <- function() {
+  .requirePackage(
+    "BPCells",
+    paste0(
+      "install.packages('BPCells', repos = c('https://bnprks.r-universe.dev', ",
+      "'https://cloud.r-project.org'))\n  or ",
+      "remotes::install_github('bnprks/BPCells/r')"
+    )
+  )
 }
+
+.requireDelayedArray <- function() {
+  .requirePackage("DelayedArray", "BiocManager::install('DelayedArray')")
+}
+
+.requireDelayedMatrixStats <- function() {
+  .requirePackage(
+    "DelayedMatrixStats",
+    "BiocManager::install('DelayedMatrixStats')"
+  )
+}
+
+.LogNormMatrix <- function(rawdata, coldepth, sizefactor) {
+  normdata <- sweep(rawdata, 2L, coldepth, FUN = "/")
+  log(normdata * sizefactor + 1)
+}
+
+.LogNormIterableMatrix <- function(rawdata, coldepth, sizefactor) {
+  .requireBPCells()
+  normdata <- BPCells::t(BPCells::t(rawdata) / coldepth)
+  BPCells::log1p_slow(normdata * sizefactor)
+}
+
+.LogNormArray <- function(rawdata, coldepth, sizefactor) {
+  .requireDelayedArray()
+  normdata <- t(t(rawdata) / coldepth)
+  log(normdata * sizefactor + 1)
+}
+
+#' @param coldepth the depth (e.g. total count) of each column of
+#' \code{rawdata}
+#' @param sizefactor the size factor to scale normalized counts
+#'
+#' @rdname LogNorm
+#' @export
+setMethod("LogNorm", "data_matrix", .LogNormMatrix)
+
+#' @rdname LogNorm
+#' @export
+setMethod("LogNorm", "IterableMatrix", .LogNormIterableMatrix)
+
+#' @rdname LogNorm
+#' @export
+setMethod("LogNorm", "Array", .LogNormArray)
+
+.getDivideSweepMatrix <- function(rawdata, divisor) {
+  sweep(rawdata, 2L, divisor, FUN = "/")
+}
+
+.getDivideSweepIterableMatrix <- function(rawdata, divisor) {
+  .requireBPCells()
+  BPCells::t(BPCells::t(rawdata) / divisor)
+}
+
+.getDivideSweepArray <- function(rawdata, divisor) {
+  .requireDelayedArray()
+  t(t(rawdata) / divisor)
+}
+
+#' @param divisor the divisor of each column of \code{rawdata}
+#'
+#' @rdname getDivideSweep
+#' @export
+setMethod("getDivideSweep", "data_matrix", .getDivideSweepMatrix)
+
+#' @rdname getDivideSweep
+#' @export
+setMethod("getDivideSweep", "IterableMatrix", .getDivideSweepIterableMatrix)
+
+#' @rdname getDivideSweep
+#' @export
+setMethod("getDivideSweep", "Array", .getDivideSweepArray)
 
 ####
 # Features ####
@@ -241,7 +282,6 @@ getFeaturesvrAssay <- function(object, max.count = 1, n = 3000) {
   features <- vrFeatures(object)
 
   # eliminate genes with low counts
-  # keep.genes <- which(apply(rawdata,1,max) > max.count)
   keep.genes <- getMaxCount(rawdata, max.count)
 
   # vst estimation
@@ -279,59 +319,68 @@ setMethod("getFeatures", "vrAssay", getFeaturesvrAssay)
 #' @export
 setMethod("getFeatures", "vrAssayV2", getFeaturesvrAssay)
 
-getVstData <- function(rawdata) {
-  if (inherits(rawdata, "IterableMatrix")) {
-    if (!requireNamespace("BPCells")) {
-      stop(
-        "You have to install BPCells!: 
-           remotes::install_github('bnprks/BPCells/r')"
-      )
-    }
-    mean_data <- BPCells::rowMeans(rawdata)
-    # var_data <- BPCells::rowSums(rawdata^2)
-    # var_data <- (var_data - mean_data^2/nrow(rawdata))/(nrow(rawdata)-1)
-    var_data <- BPCells::rowVars(rawdata)
-  } else if (inherits(rawdata, "DelayedArray")) {
-    if (!requireNamespace("DelayedMatrixStats")) {
-      stop(
-        "You have to install DelayedMatrixStats!: 
-           BiocManager::install('DelayedMatrixStats')"
-      )
-    }
-    mean_data <- DelayedMatrixStats::rowMeans2(rawdata)
-    var_data <- DelayedMatrixStats::rowVars(rawdata)
-  } else {
-    mean_data <- Matrix::rowMeans(rawdata)
-    var_data <- apply(rawdata, 1, stats::var)
-  }
-  vst_data <- data.frame(mean = mean_data, var = var_data)
-  return(vst_data)
+.getVstDataMatrix <- function(rawdata) {
+  mean_data <- Matrix::rowMeans(rawdata)
+  var_data <- apply(rawdata, 1, stats::var)
+  data.frame(mean = mean_data, var = var_data)
 }
 
-getMaxCount <- function(rawdata, max.count) {
-  if (inherits(rawdata, "IterableMatrix")) {
-    if (!requireNamespace("BPCells")) {
-      stop(
-        "You have to install BPCells!: 
-           remotes::install_github('bnprks/BPCells/r')"
-      )
-    }
-    rawdata <- rawdata > max.count
-    keep.genes <- which(BPCells::rowSums(rawdata) > 0)
-  } else if (inherits(rawdata, "DelayedArray")) {
-    if (!requireNamespace("DelayedMatrixStats")) {
-      stop(
-        "You have to install DelayedMatrixStats!: 
-           BiocManager::install('DelayedMatrixStats')"
-      )
-    }
-    rawdata <- rawdata > max.count
-    keep.genes <- which(DelayedMatrixStats::rowSums2(rawdata) > 0)
-  } else {
-    keep.genes <- which(apply(rawdata, 1, max) > max.count)
-  }
-  return(keep.genes)
+.getVstDataIterableMatrix <- function(rawdata) {
+  .requireBPCells()
+  mean_data <- BPCells::rowMeans(rawdata)
+  var_data <- BPCells::rowVars(rawdata)
+  data.frame(mean = mean_data, var = var_data)
 }
+
+.getVstDataArray <- function(rawdata) {
+  .requireDelayedMatrixStats()
+  mean_data <- DelayedMatrixStats::rowMeans2(rawdata)
+  var_data <- DelayedMatrixStats::rowVars(rawdata)
+  data.frame(mean = mean_data, var = var_data)
+}
+
+#' @rdname getVstData
+#' @export
+setMethod("getVstData", "data_matrix", .getVstDataMatrix)
+
+#' @rdname getVstData
+#' @export
+setMethod("getVstData", "IterableMatrix", .getVstDataIterableMatrix)
+
+#' @rdname getVstData
+#' @export
+setMethod("getVstData", "Array", .getVstDataArray)
+
+.getMaxCountMatrix <- function(rawdata, max.count) {
+  which(apply(rawdata, 1, max) > max.count)
+}
+
+.getMaxCountIterableMatrix <- function(rawdata, max.count) {
+  .requireBPCells()
+  rawdata <- rawdata > max.count
+  which(BPCells::rowSums(rawdata) > 0)
+}
+
+.getMaxCountArray <- function(rawdata, max.count) {
+  .requireDelayedMatrixStats()
+  rawdata <- rawdata > max.count
+  which(DelayedMatrixStats::rowSums2(rawdata) > 0)
+}
+
+#' @param max.count maximum count (across spatial points) for
+#' low count filtering
+#'
+#' @rdname getMaxCount
+#' @export
+setMethod("getMaxCount", "data_matrix", .getMaxCountMatrix)
+
+#' @rdname getMaxCount
+#' @export
+setMethod("getMaxCount", "IterableMatrix", .getMaxCountIterableMatrix)
+
+#' @rdname getMaxCount
+#' @export
+setMethod("getMaxCount", "Array", .getMaxCountArray)
 
 #' getVariableFeatures
 #'
