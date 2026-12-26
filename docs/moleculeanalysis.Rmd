@@ -93,7 +93,8 @@ Assays: Xenium(Main) Xenium_mol
 In order to save space from large amount of data that is generated in a VoltRon object, you can also save the imported VoltRon object to disk and still accomplish analysis on molecule datasets. We use the **saveVoltRon** function which stores both the cell and the molecule assay on disk.
 
 ```{r eval = FALSE, class.source="watch-out"}
-Xen_R1 <- saveVoltRon(Xen_R1, format = "HDF5VoltRon", 
+library(VoltRonStore)
+Xen_R1 <- saveVoltRon(Xen_R1, format = "HDF5VoltRon",
                       output = "Xen_R1/", replace = TRUE)
 ```
 
