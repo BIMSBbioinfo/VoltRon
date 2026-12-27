@@ -193,7 +193,6 @@ importClassesFrom(Matrix,Matrix)
 importClassesFrom(Matrix,dgCMatrix)
 importClassesFrom(Matrix,dgRMatrix)
 importClassesFrom(Matrix,dgeMatrix)
-importClassesFrom(S4Arrays,Array)
 importClassesFrom(data.table,data.table)
 importFrom(BiocSingular,
   FastAutoParam,
