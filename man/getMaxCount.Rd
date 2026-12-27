@@ -3,21 +3,16 @@
 \name{getMaxCount}
 \alias{getMaxCount}
 \alias{getMaxCount,data_matrix-method}
-\alias{getMaxCount,IterableMatrix-method}
-\alias{getMaxCount,Array-method}
 \title{getMaxCount}
 \usage{
 getMaxCount(rawdata, ...)
 
 \S4method{getMaxCount}{data_matrix}(rawdata, max.count)
-
-\S4method{getMaxCount}{IterableMatrix}(rawdata, max.count)
-
-\S4method{getMaxCount}{Array}(rawdata, max.count)
 }
 \arguments{
-\item{rawdata}{a count matrix (features x spatial points), in memory
-or on-disk (e.g. DelayedArray or BPCells matrices).}
+\item{rawdata}{a count matrix (features x spatial points). On-disk matrices
+(BPCells or DelayedArray) are handled by methods in the \pkg{VoltRonStore}
+package.}
 
 \item{...}{arguments passed to other methods.}
 

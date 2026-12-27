@@ -244,8 +244,9 @@ setGeneric("normalizeData", function(object, ...) {
 #' Log normalization of a count matrix, i.e. divide each column
 #' by its depth, multiply by a size factor and take \code{log(x + 1)}.
 #'
-#' @param rawdata a count matrix (features x spatial points), in memory
-#' or on-disk (e.g. DelayedArray or BPCells matrices).
+#' @param rawdata a count matrix (features x spatial points). On-disk matrices
+#' (BPCells or DelayedArray) are handled by methods in the \pkg{VoltRonStore}
+#' package.
 #' @param ... arguments passed to other methods.
 #'
 #' @return a normalized matrix of the same type as \code{rawdata}.
@@ -258,8 +259,9 @@ setGeneric("LogNorm", function(rawdata, ...) standardGeneric("LogNorm"))
 #'
 #' Divide each column of a count matrix by a column-specific divisor.
 #'
-#' @param rawdata a count matrix (features x spatial points), in memory
-#' or on-disk (e.g. DelayedArray or BPCells matrices).
+#' @param rawdata a count matrix (features x spatial points). On-disk matrices
+#' (BPCells or DelayedArray) are handled by methods in the \pkg{VoltRonStore}
+#' package.
 #' @param ... arguments passed to other methods.
 #'
 #' @return a matrix of the same type as \code{rawdata}.
@@ -275,8 +277,9 @@ setGeneric("getDivideSweep", function(rawdata, ...) {
 #' Mean and variance of each feature, used for variance stabilizing
 #' feature selection, see \link{getFeatures}.
 #'
-#' @param rawdata a count matrix (features x spatial points), in memory
-#' or on-disk (e.g. DelayedArray or BPCells matrices).
+#' @param rawdata a count matrix (features x spatial points). On-disk matrices
+#' (BPCells or DelayedArray) are handled by methods in the \pkg{VoltRonStore}
+#' package.
 #' @param ... arguments passed to other methods.
 #'
 #' @return a data.frame with columns \code{mean} and \code{var}, one row
@@ -292,8 +295,9 @@ setGeneric("getVstData", function(rawdata, ...) standardGeneric("getVstData"))
 #' across spatial points, used for low count filtering in
 #' \link{getFeatures}.
 #'
-#' @param rawdata a count matrix (features x spatial points), in memory
-#' or on-disk (e.g. DelayedArray or BPCells matrices).
+#' @param rawdata a count matrix (features x spatial points). On-disk matrices
+#' (BPCells or DelayedArray) are handled by methods in the \pkg{VoltRonStore}
+#' package.
 #' @param ... arguments passed to other methods.
 #'
 #' @return an integer vector of row indices.

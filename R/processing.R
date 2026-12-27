@@ -156,49 +156,8 @@ setMethod("normalizeData", "vrAssayV2", .normalizeDatavrAssay)
 #' @export
 setMethod("normalizeData", "VoltRon", .normalizeDataVoltRon)
 
-# on-disk backends are optional (Suggests), check them before use
-.requirePackage <- function(pkg, install) {
-  if (!requireNamespace(pkg)) {
-    stop("You have to install ", pkg, "!:\n  ", install, call. = FALSE)
-  }
-}
-
-.requireBPCells <- function() {
-  .requirePackage(
-    "BPCells",
-    paste0(
-      "install.packages('BPCells', repos = c('https://bnprks.r-universe.dev', ",
-      "'https://cloud.r-project.org'))\n  or ",
-      "remotes::install_github('bnprks/BPCells/r')"
-    )
-  )
-}
-
-.requireDelayedArray <- function() {
-  .requirePackage("DelayedArray", "BiocManager::install('DelayedArray')")
-}
-
-.requireDelayedMatrixStats <- function() {
-  .requirePackage(
-    "DelayedMatrixStats",
-    "BiocManager::install('DelayedMatrixStats')"
-  )
-}
-
 .LogNormMatrix <- function(rawdata, coldepth, sizefactor) {
   normdata <- sweep(rawdata, 2L, coldepth, FUN = "/")
-  log(normdata * sizefactor + 1)
-}
-
-.LogNormIterableMatrix <- function(rawdata, coldepth, sizefactor) {
-  .requireBPCells()
-  normdata <- BPCells::t(BPCells::t(rawdata) / coldepth)
-  BPCells::log1p_slow(normdata * sizefactor)
-}
-
-.LogNormArray <- function(rawdata, coldepth, sizefactor) {
-  .requireDelayedArray()
-  normdata <- t(t(rawdata) / coldepth)
   log(normdata * sizefactor + 1)
 }
 
@@ -210,26 +169,8 @@ setMethod("normalizeData", "VoltRon", .normalizeDataVoltRon)
 #' @export
 setMethod("LogNorm", "data_matrix", .LogNormMatrix)
 
-#' @rdname LogNorm
-#' @export
-setMethod("LogNorm", "IterableMatrix", .LogNormIterableMatrix)
-
-#' @rdname LogNorm
-#' @export
-setMethod("LogNorm", "Array", .LogNormArray)
-
 .getDivideSweepMatrix <- function(rawdata, divisor) {
   sweep(rawdata, 2L, divisor, FUN = "/")
-}
-
-.getDivideSweepIterableMatrix <- function(rawdata, divisor) {
-  .requireBPCells()
-  BPCells::t(BPCells::t(rawdata) / divisor)
-}
-
-.getDivideSweepArray <- function(rawdata, divisor) {
-  .requireDelayedArray()
-  t(t(rawdata) / divisor)
 }
 
 #' @param divisor the divisor of each column of \code{rawdata}
@@ -237,14 +178,6 @@ setMethod("LogNorm", "Array", .LogNormArray)
 #' @rdname getDivideSweep
 #' @export
 setMethod("getDivideSweep", "data_matrix", .getDivideSweepMatrix)
-
-#' @rdname getDivideSweep
-#' @export
-setMethod("getDivideSweep", "IterableMatrix", .getDivideSweepIterableMatrix)
-
-#' @rdname getDivideSweep
-#' @export
-setMethod("getDivideSweep", "Array", .getDivideSweepArray)
 
 ####
 # Features ####
@@ -325,46 +258,12 @@ setMethod("getFeatures", "vrAssayV2", getFeaturesvrAssay)
   data.frame(mean = mean_data, var = var_data)
 }
 
-.getVstDataIterableMatrix <- function(rawdata) {
-  .requireBPCells()
-  mean_data <- BPCells::rowMeans(rawdata)
-  var_data <- BPCells::rowVars(rawdata)
-  data.frame(mean = mean_data, var = var_data)
-}
-
-.getVstDataArray <- function(rawdata) {
-  .requireDelayedMatrixStats()
-  mean_data <- DelayedMatrixStats::rowMeans2(rawdata)
-  var_data <- DelayedMatrixStats::rowVars(rawdata)
-  data.frame(mean = mean_data, var = var_data)
-}
-
 #' @rdname getVstData
 #' @export
 setMethod("getVstData", "data_matrix", .getVstDataMatrix)
 
-#' @rdname getVstData
-#' @export
-setMethod("getVstData", "IterableMatrix", .getVstDataIterableMatrix)
-
-#' @rdname getVstData
-#' @export
-setMethod("getVstData", "Array", .getVstDataArray)
-
 .getMaxCountMatrix <- function(rawdata, max.count) {
   which(apply(rawdata, 1, max) > max.count)
-}
-
-.getMaxCountIterableMatrix <- function(rawdata, max.count) {
-  .requireBPCells()
-  rawdata <- rawdata > max.count
-  which(BPCells::rowSums(rawdata) > 0)
-}
-
-.getMaxCountArray <- function(rawdata, max.count) {
-  .requireDelayedMatrixStats()
-  rawdata <- rawdata > max.count
-  which(DelayedMatrixStats::rowSums2(rawdata) > 0)
 }
 
 #' @param max.count maximum count (across spatial points) for
@@ -373,14 +272,6 @@ setMethod("getVstData", "Array", .getVstDataArray)
 #' @rdname getMaxCount
 #' @export
 setMethod("getMaxCount", "data_matrix", .getMaxCountMatrix)
-
-#' @rdname getMaxCount
-#' @export
-setMethod("getMaxCount", "IterableMatrix", .getMaxCountIterableMatrix)
-
-#' @rdname getMaxCount
-#' @export
-setMethod("getMaxCount", "Array", .getMaxCountArray)
 
 #' getVariableFeatures
 #'
@@ -452,49 +343,31 @@ getVariableFeatures <- function(object, assay = NULL, n = 3000, ...) {
   
   # Compute PCA
   set.seed(seed)
-  if (inherits(object, "IterableMatrix")) {
-    if (!requireNamespace("BPCells", quietly = TRUE)) {
+  if (n.workers > 1) {
+    if (!requireNamespace("BiocParallel", quietly = TRUE)) {
       stop(
-        "You have to install BPCells!: remotes::install_github('bnprks/BPCells/r')"
+        "You have to install BiocParallel!: BiocManager::install('BiocParallel')"
       )
     }
-    stats <- BPCells::matrix_stats(object, row_stats="variance")
-    gene_means <- stats$row_stats["mean",]
-    gene_vars <- stats$row_stats["variance",]
-    object <- (object - gene_means) / sqrt(gene_vars)
-    svd <- BPCells::svds(object, k = dims, threads = as.integer(n.workers))
-    pr.data <- BPCells::multiply_cols(svd$v, svd$d)
+
+    pr.data <- BiocSingular::runPCA(
+      object,
+      rank = dims,
+      scale = TRUE,
+      center = TRUE,
+      BPPARAM = BiocParallel::MulticoreParam(n.workers),
+      BSPARAM = BiocSingular::FastAutoParam()
+    )$x
   } else {
-    
-    # # transpose because (Delayed)Array and regular matrices needs it.
-    # object <- t(object)
-    
-    if (n.workers > 1) {
-      if (!requireNamespace("BiocParallel", quietly = TRUE)) {
-        stop(
-          "You have to install BiocParallel!: BiocManager::install('BiocParallel')"
-        )
-      }
-      
-      pr.data <- BiocSingular::runPCA(
-        object,
-        rank = dims,
-        scale = TRUE,
-        center = TRUE,
-        BPPARAM = BiocParallel::MulticoreParam(n.workers),
-        BSPARAM = BiocSingular::FastAutoParam()
-      )$x
-    } else {
-      pr.data <- BiocSingular::runPCA(
-        object,
-        rank = dims,
-        scale = TRUE,
-        center = TRUE,
-        BSPARAM = BiocSingular::FastAutoParam()
-      )$x
-    }
+    pr.data <- BiocSingular::runPCA(
+      object,
+      rank = dims,
+      scale = TRUE,
+      center = TRUE,
+      BSPARAM = BiocSingular::FastAutoParam()
+    )$x
   }
-  
+
   # Label and save
   colnames(pr.data) <- paste0("PC", seq_len(dims))
   

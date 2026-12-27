@@ -3,21 +3,16 @@
 \name{getVstData}
 \alias{getVstData}
 \alias{getVstData,data_matrix-method}
-\alias{getVstData,IterableMatrix-method}
-\alias{getVstData,Array-method}
 \title{getVstData}
 \usage{
 getVstData(rawdata, ...)
 
 \S4method{getVstData}{data_matrix}(rawdata)
-
-\S4method{getVstData}{IterableMatrix}(rawdata)
-
-\S4method{getVstData}{Array}(rawdata)
 }
 \arguments{
-\item{rawdata}{a count matrix (features x spatial points), in memory
-or on-disk (e.g. DelayedArray or BPCells matrices).}
+\item{rawdata}{a count matrix (features x spatial points). On-disk matrices
+(BPCells or DelayedArray) are handled by methods in the \pkg{VoltRonStore}
+package.}
 
 \item{...}{arguments passed to other methods.}
 }

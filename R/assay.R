@@ -1,6 +1,5 @@
 #' @include zzz.R
 #' @importClassesFrom Matrix dgCMatrix dgRMatrix dgeMatrix
-#' @importClassesFrom S4Arrays Array
 NULL
 
 ####

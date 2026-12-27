@@ -3,21 +3,16 @@
 \name{getDivideSweep}
 \alias{getDivideSweep}
 \alias{getDivideSweep,data_matrix-method}
-\alias{getDivideSweep,IterableMatrix-method}
-\alias{getDivideSweep,Array-method}
 \title{getDivideSweep}
 \usage{
 getDivideSweep(rawdata, ...)
 
 \S4method{getDivideSweep}{data_matrix}(rawdata, divisor)
-
-\S4method{getDivideSweep}{IterableMatrix}(rawdata, divisor)
-
-\S4method{getDivideSweep}{Array}(rawdata, divisor)
 }
 \arguments{
-\item{rawdata}{a count matrix (features x spatial points), in memory
-or on-disk (e.g. DelayedArray or BPCells matrices).}
+\item{rawdata}{a count matrix (features x spatial points). On-disk matrices
+(BPCells or DelayedArray) are handled by methods in the \pkg{VoltRonStore}
+package.}
 
 \item{...}{arguments passed to other methods.}
 

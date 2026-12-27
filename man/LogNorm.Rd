@@ -3,21 +3,16 @@
 \name{LogNorm}
 \alias{LogNorm}
 \alias{LogNorm,data_matrix-method}
-\alias{LogNorm,IterableMatrix-method}
-\alias{LogNorm,Array-method}
 \title{LogNorm}
 \usage{
 LogNorm(rawdata, ...)
 
 \S4method{LogNorm}{data_matrix}(rawdata, coldepth, sizefactor)
-
-\S4method{LogNorm}{IterableMatrix}(rawdata, coldepth, sizefactor)
-
-\S4method{LogNorm}{Array}(rawdata, coldepth, sizefactor)
 }
 \arguments{
-\item{rawdata}{a count matrix (features x spatial points), in memory
-or on-disk (e.g. DelayedArray or BPCells matrices).}
+\item{rawdata}{a count matrix (features x spatial points). On-disk matrices
+(BPCells or DelayedArray) are handled by methods in the \pkg{VoltRonStore}
+package.}
 
 \item{...}{arguments passed to other methods.}
 
