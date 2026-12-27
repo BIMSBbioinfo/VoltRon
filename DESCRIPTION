@@ -97,7 +97,6 @@ Suggests:
 Remotes:
     stla/RCDT,
     BIMSBbioinfo/VoltRonStore,
-    BIMSBbioinfo/VoltRon,
     BIMSBbioinfo/RSTalign
 Config/testthat/edition: 3
 LazyData: true
