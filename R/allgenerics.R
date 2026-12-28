@@ -239,6 +239,73 @@ setGeneric("normalizeData", function(object, ...) {
   standardGeneric("normalizeData")
 })
 
+#' LogNorm
+#'
+#' Log normalization of a count matrix, i.e. divide each column
+#' by its depth, multiply by a size factor and take \code{log(x + 1)}.
+#'
+#' @param rawdata a count matrix (features x spatial points). On-disk matrices
+#' (BPCells or DelayedArray) are handled by methods in the \pkg{VoltRonStore}
+#' package.
+#' @param ... arguments passed to other methods.
+#'
+#' @return a normalized matrix of the same type as \code{rawdata}.
+#'
+#' @rdname LogNorm
+#' @export LogNorm
+setGeneric("LogNorm", function(rawdata, ...) standardGeneric("LogNorm"))
+
+#' getDivideSweep
+#'
+#' Divide each column of a count matrix by a column-specific divisor.
+#'
+#' @param rawdata a count matrix (features x spatial points). On-disk matrices
+#' (BPCells or DelayedArray) are handled by methods in the \pkg{VoltRonStore}
+#' package.
+#' @param ... arguments passed to other methods.
+#'
+#' @return a matrix of the same type as \code{rawdata}.
+#'
+#' @rdname getDivideSweep
+#' @export getDivideSweep
+setGeneric("getDivideSweep", function(rawdata, ...) {
+  standardGeneric("getDivideSweep")
+})
+
+#' getVstData
+#'
+#' Mean and variance of each feature, used for variance stabilizing
+#' feature selection, see \link{getFeatures}.
+#'
+#' @param rawdata a count matrix (features x spatial points). On-disk matrices
+#' (BPCells or DelayedArray) are handled by methods in the \pkg{VoltRonStore}
+#' package.
+#' @param ... arguments passed to other methods.
+#'
+#' @return a data.frame with columns \code{mean} and \code{var}, one row
+#' per feature.
+#'
+#' @rdname getVstData
+#' @export getVstData
+setGeneric("getVstData", function(rawdata, ...) standardGeneric("getVstData"))
+
+#' getMaxCount
+#'
+#' Indices of the features with at least one count above \code{max.count}
+#' across spatial points, used for low count filtering in
+#' \link{getFeatures}.
+#'
+#' @param rawdata a count matrix (features x spatial points). On-disk matrices
+#' (BPCells or DelayedArray) are handled by methods in the \pkg{VoltRonStore}
+#' package.
+#' @param ... arguments passed to other methods.
+#'
+#' @return an integer vector of row indices.
+#'
+#' @rdname getMaxCount
+#' @export getMaxCount
+setGeneric("getMaxCount", function(rawdata, ...) standardGeneric("getMaxCount"))
+
 ####
 # Analysis ####
 ####
@@ -701,37 +768,3 @@ as.VoltRon <- function(object, ...) {
 as.Zarr <- function(object, out_path, image_id) {
   UseMethod(generic = 'as.Zarr', object = object)
 }
-
-####
-# OnDisk ####
-####
-
-#' .shorten_assay_links
-#'
-#' @param object a vrAssay or vrAssayV2 object.
-#' @param ... arguments passed to other methods.
-#'
-#' @noRd
-setGeneric(".shorten_assay_links", function(object, ...) {
-  standardGeneric(".shorten_assay_links")
-})
-
-#' .restore_absolute_assay_links
-#'
-#' @param object a vrAssay or vrAssayV2 object.
-#' @param ... arguments passed to other methods.
-#'
-#' @noRd
-setGeneric(".restore_absolute_assay_links", function(object, ...) {
-  standardGeneric(".restore_absolute_assay_links")
-})
-
-#' .restore_absolute_links
-#'
-#' @param x an object of either DelayedArray or other variants
-#' @param ... arguments passed to other methods.
-#'
-#' @noRd
-setGeneric(".restore_absolute_links", function(x, ...) {
-  standardGeneric(".restore_absolute_links")
-})

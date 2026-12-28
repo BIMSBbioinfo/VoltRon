@@ -99,11 +99,7 @@ getRange <- function(data, ...) {
 }
 
 getColQuantiles <- function(data, desiredQuantile) {
-  if (inherits(data, "IterableMatrix")) {
-    return(BPCells::colQuantiles(data, probs = desiredQuantile))
-  } else {
-    return(apply(data, 2, function(x) stats::quantile(x, desiredQuantile)))
-  }
+  return(apply(data, 2, function(x) stats::quantile(x, desiredQuantile)))
 }
 
 

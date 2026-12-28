@@ -5,6 +5,7 @@
     mapping in `mapping_parameters$mapping` (#320).
 -   `vrNeighbourhoodEnrichment` now performs neighhorhood enrichment in C++/Rcpp, and `combine.assays = TRUE` 
     conducts a single neighborhood enrichment test across all assays (#318).
+-   Moved `saveVoltRon` and `loadVoltRon` functions to `VoltRonStore` v0.2.0 (#321).
 
 # VoltRon 0.4.0
 
