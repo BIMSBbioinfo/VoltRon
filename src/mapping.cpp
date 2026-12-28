@@ -12,8 +12,13 @@ using namespace std;
 using namespace cv;
 
 // [[Rcpp::export]]
-Rcpp::NumericMatrix applyRcppMapping(Rcpp::NumericMatrix coords, Rcpp::List mapping)
+Rcpp::NumericMatrix applyRcppMapping(Rcpp::NumericMatrix coords, 
+                                     Rcpp::List mapping, 
+                                     const int nthreads = -1)
 {
+  // threads
+  cv::setNumThreads(nthreads);
+  
   // Get coordinates as Point2f
   std::vector<cv::Point2f> coords_mat = numericMatrixToPoint2f(coords);
   std::vector<cv::Point2f> coords_temp;
@@ -65,13 +70,6 @@ Rcpp::NumericMatrix applyRcppMapping(Rcpp::NumericMatrix coords, Rcpp::List mapp
       
       // apply transformation to coordinates
       tps->applyTransformation(coords_mat, coords_temp);
-      
-      // // temp position
-      // std::vector<cv::Point2f> query_mat_tmp;
-      // tps->applyTransformation(query_mat, query_mat_tmp);
-      // Rcout << query_mat << endl;
-      // Rcout << query_mat_tmp << endl;
-      // Rcout << ref_mat << endl;
       
     } else {
       coords_temp = coords_mat;

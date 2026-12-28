@@ -21,7 +21,8 @@
 #' image, see \link{generateXeniumImage}. Default: 7 (553x402)
 #' @param overwrite_resolution if TRUE, the image "file.name" will be generated
 #' again although it exists at "dir.path"
-#' @param image_name the image name of the Xenium assay, Default: main
+#' @param image_name (deprecated) the name of the spatial coordinate system, Default: main
+#' @param spatial the name of the spatial coordinate system, Default: main
 #' @param channel_name the channel name of the image of the Xenium assay,
 #' Default: DAPI
 #' @param import_molecules if TRUE, molecule assay will be created along with
@@ -45,7 +46,8 @@ importXenium <- function(
   morphology_image = "morphology_lowres.tif",
   resolution_level = 7,
   overwrite_resolution = TRUE,
-  image_name = "main",
+  spatial = "main",
+  image_name = NULL,
   channel_name = "DAPI",
   import_molecules = FALSE,
   verbose = TRUE,
@@ -125,6 +127,11 @@ importXenium <- function(
     stop("There are no file named 'cell_boundaries.csv.gz' in the path")
   }
 
+  # get spatial name
+  if (!is.null(spatial)) {
+    image_name <- spatial
+  }
+  
   # create VoltRon object for cells
   cell_object <- formVoltRon(
     rawdata,
@@ -134,7 +141,7 @@ importXenium <- function(
     segments = segments,
     main.assay = assay_name,
     assay.type = "cell",
-    image_name = image_name,
+    spatial = image_name,
     main_channel = channel_name,
     sample_name = sample_name,
     feature_name = ifelse(selected_assay == "Gene Expression", "RNA", "main"),
@@ -224,7 +231,7 @@ importXenium <- function(
         coords = coords,
         image = image,
         type = "molecule",
-        main_image = image_name,
+        main_spatial = image_name,
         main_channel = channel_name
       )
 
@@ -405,7 +412,8 @@ generateXeniumImage <- function(
 #' @param selected_assay selected assay from Visium
 #' @param assay_name the assay name
 #' @param sample_name the name of the sample
-#' @param image_name the image name of the Visium assay, Default: main
+#' @param image_name (deprecated) the name of the spatial coordinate system, Default: main
+#' @param spatial the name of the spatial coordinate system, Default: main
 #' @param channel_name the channel name of the image of the Visium assay,
 #' Default: H&E
 #' @param inTissue if TRUE, only barcodes that are in the tissue will
@@ -425,7 +433,8 @@ importVisium <- function(
   selected_assay = "Gene Expression",
   assay_name = "Visium",
   sample_name = NULL,
-  image_name = "main",
+  spatial = "main",
+  image_name = NULL,
   channel_name = "H&E",
   inTissue = TRUE,
   resolution_level = "lowres",
@@ -517,6 +526,11 @@ importVisium <- function(
   } else {
     stop("There are no files named 'scalefactors_json.json' in the path")
   }
+  
+  # get spatial name
+  if (!is.null(spatial)) {
+    image_name <- spatial
+  }
 
   # create VoltRon
   formVoltRon(
@@ -527,7 +541,7 @@ importVisium <- function(
     main.assay = assay_name,
     params = params,
     assay.type = "spot",
-    image_name = image_name,
+    spatial = image_name,
     main_channel = channel_name,
     sample_name = sample_name,
     feature_name = ifelse(selected_assay == "Gene Expression", "RNA", "main"),
@@ -544,7 +558,8 @@ importVisium <- function(
 #' @param selected_assay selected assay from Visium
 #' @param assay_name the assay name
 #' @param sample_name the name of the sample
-#' @param image_name the image name of the Visium assay, Default: main
+#' @param image_name (deprecated) the name of the spatial coordinate system, Default: main
+#' @param spatial the name of the spatial coordinate system, Default: main
 #' @param channel_name the channel name of the image of the Visium assay,
 #' Default: H&E
 #' @param inTissue if TRUE, only barcodes that are in the tissue will be
@@ -565,7 +580,8 @@ importVisiumHD <- function(
   selected_assay = "Gene Expression",
   assay_name = "VisiumHD",
   sample_name = NULL,
-  image_name = "main",
+  spatial = "main",
+  image_name = NULL,
   channel_name = "H&E",
   inTissue = TRUE,
   resolution_level = "lowres",
@@ -654,6 +670,11 @@ importVisiumHD <- function(
   } else {
     stop("There are no files named 'scalefactors_json.json' in the path")
   }
+  
+  # get spatial name
+  if (!is.null(spatial)) {
+    image_name <- spatial
+  }
 
   # create VoltRon
   formVoltRon(
@@ -664,7 +685,7 @@ importVisiumHD <- function(
     main.assay = assay_name,
     params = params,
     assay.type = "spot",
-    image_name = image_name,
+    spatial = image_name,
     main_channel = channel_name,
     sample_name = sample_name,
     feature_name = ifelse(selected_assay == "Gene Expression", "RNA", "main"),
@@ -754,7 +775,8 @@ import10Xh5 <- function(filename) {
 #' @param ome.tiff the OME.TIFF file of the GeoMx experiment if exists
 #' @param resolution_level the level of resolution within GeoMx OME-TIFF
 #' image, Default: 3
-#' @param image_name the image name of the Visium assay, Default: main
+#' @param image_name (deprecated) the name of the spatial coordinate system, Default: main
+#' @param spatial the name of the spatial coordinate system, Default: main
 #' @param verbose verbose
 #' @param ... additional parameters passed to \link{formVoltRon}
 #'
@@ -774,7 +796,8 @@ importGeoMx <- function(
   segment_polygons = FALSE,
   ome.tiff = NULL,
   resolution_level = 3,
-  image_name = "main",
+  spatial = "main",
+  image_name = NULL,
   verbose = TRUE,
   ...
 ) {
@@ -911,6 +934,11 @@ importGeoMx <- function(
     image <- c(list(scanimage = image), channels)
   }
 
+  # get spatial name
+  if (!is.null(spatial)) {
+    image_name <- spatial
+  }
+  
   # create VoltRon for non-negative probes
   object <- formVoltRon(
     rawdata,
@@ -921,7 +949,7 @@ importGeoMx <- function(
     main.assay = assay_name,
     assay.type = "ROI",
     feature_name = "RNA",
-    image_name = image_name,
+    spatial = image_name,
     ...
   )
 
@@ -1477,7 +1505,8 @@ rescaleGeoMxImage <- function(img, summary, imageinfo, resolution_level) {
 #' @param path the path to the tiledb folder
 #' @param assay_name the assay name, default: CosMx
 #' @param image the reference morphology image of the CosMx assay
-#' @param image_name the image name of the CosMx assay, Default: main
+#' @param image_name (deprecated) the name of the spatial coordinate system, Default: main
+#' @param spatial the name of the spatial coordinate system, Default: main
 #' @param import_molecules if TRUE, molecule assay will be created along
 #' with cell assay.
 #' @param verbose verbose
@@ -1491,19 +1520,25 @@ importCosMx <- function(
   path,
   assay_name = "CosMx",
   image = NULL,
-  image_name = "main",
+  spatial = "main",
+  image_name = NULL,
   import_molecules = FALSE,
   verbose = TRUE,
   method = "CSV",
   feature_name = NULL,
   ...
 ) {
+  # get spatial name
+  if (!is.null(spatial)) {
+    image_name <- spatial
+  }
+  
   if (method == "CSV") {
     vr <- importCosMxCSV(
       path = path,
       assay_name = assay_name,
       image = image,
-      image_name = image_name,
+      spatial = image_name,
       import_molecules = import_molecules,
       feature_name = feature_name,
       verbose = verbose,
@@ -1512,7 +1547,7 @@ importCosMx <- function(
   } else if (method == "TileDB") {
     stop("TileDB importer is currently deprecated!")
     # vr <- importCosMxTileDB(tiledbURI = path, assay_name = assay_name,
-    #                         image = image, image_name = image_name,
+    #                         image = image, spatial = image_name,
     #                         import_molecules = import_molecules,
     #                         feature_name = feature_name, verbose = verbose,
     #                         ...)
@@ -1529,7 +1564,8 @@ importCosMx <- function(
 #' @param path the path to the tiledb folder
 #' @param assay_name the assay name, default: CosMx
 #' @param image the reference morphology image of the CosMx assay
-#' @param image_name the image name of the CosMx assay, Default: main
+#' @param image_name (deprecated) the name of the spatial coordinate system, Default: main
+#' @param spatial the name of the spatial coordinate system, Default: main
 #' @param import_molecules if TRUE, molecule assay will be created along
 #' with cell assay.
 #' @param feature_name the name/key of the feature set
@@ -1544,7 +1580,8 @@ importCosMxCSV <- function(
   path,
   assay_name = "CosMx",
   image = NULL,
-  image_name = "main",
+  spatial = "main",
+  image_name = NULL,
   import_molecules = FALSE,
   feature_name = NULL,
   verbose = TRUE,
@@ -1625,6 +1662,11 @@ importCosMxCSV <- function(
     cur_counts <- counts[, ind]
     cur_segments <- segments[rownames(cur_coords)]
 
+    # get spatial name
+    if (!is.null(spatial)) {
+      image_name <- spatial
+    }
+    
     # create VoltRon object
     cell_object <- formVoltRon(
       data = cur_counts,
@@ -1634,7 +1676,7 @@ importCosMxCSV <- function(
       segments = cur_segments,
       main.assay = assay_name,
       assay.type = "cell",
-      image_name = image_name,
+      spatial = image_name,
       feature_name = feature_name,
       ...
     )
@@ -1680,7 +1722,7 @@ importCosMxCSV <- function(
         coords = mol_coords,
         image = image,
         type = "molecule",
-        main_image = image_name
+        main_spatial = image_name
       )
 
       # merge assays in one section
@@ -1715,7 +1757,7 @@ importCosMxCSV <- function(
 # importCosMxTileDB <- function(tiledbURI,
 #                               assay_name = "CosMx",
 #                               image = NULL,
-#                               image_name = "main",
+#                               spatial = "main",
 #                               import_molecules = FALSE,
 #                               feature_name = NULL,
 #                               verbose = TRUE, ...)
@@ -1854,13 +1896,6 @@ generateCosMxImage <- function(
   verbose = TRUE,
   ...
 ) {
-  # check package
-  if (!requireNamespace("reshape2")) {
-    stop(
-      "You have to install the reshape2 package!: install.packages('reshape2')"
-    )
-  }
-
   # file path to either Xenium output folder or specified folder
   file.path <- paste0(dir.path, "/CellComposite_lowres.tif")
   output.file <- paste0(output.path, "/CellComposite_lowres.tif")
@@ -1981,6 +2016,574 @@ generateCosMxImage <- function(
 }
 
 ####
+# Vizgen ####
+####
+
+####
+## MERFISH ####
+####
+
+#' importMERFISH
+#'
+#' Importing MERFISH data (Vizgen MERSCOPE output)
+#'
+#' @param dir.path path to the MERSCOPE output folder (e.g. a region folder
+#' that includes \code{cell_by_gene.csv}, \code{cell_metadata.csv} and the cell
+#' boundaries)
+#' @param assay_name the assay name of the SR object
+#' @param sample_name the name of the sample
+#' @param z_index the z-plane of the cell boundaries. MERSCOPE segments cells
+#' at seven planes (0 to 6), cells with no boundary at this plane are
+#' represented by their closest available plane. Ignored if
+#' \code{import_segments = FALSE}. Default: 3
+#' @param spatial the name of the spatial coordinate system, Default: main
+#' @param import_segments if TRUE, the cell boundaries are imported as the
+#' segments of the cells. If FALSE, cells are imported as centroids only, and
+#' the cell boundaries are neither searched for nor do they require the
+#' \pkg{arrow}, \pkg{sf} or \pkg{rhdf5} packages. Default: TRUE
+#' @param import_molecules if TRUE, molecule assay will be created along with
+#' cell assay.
+#' @param import_blanks if TRUE, the "Blank" barcodes (negative control
+#' codewords) are kept in the cell by gene matrix and in the molecule assay.
+#' Default: FALSE
+#' @param verbose verbose
+#' @param ... additional parameters passed to \link{formVoltRon}
+#'
+#' @details
+#' \code{importMERFISH} looks for the following files in \code{dir.path}.
+#' File names may have a suffix (e.g. \code{cell_by_gene_S1R1.csv}) and the
+#' CSV files can be gzipped.
+#' \itemize{
+#'  \item \code{cell_by_gene.csv}: the cell by gene count matrix
+#'  \item \code{cell_metadata.csv}: cell centroids and metadata
+#'  \item cell boundaries as either a single \code{cell_boundaries.parquet}
+#'  file (requires the \pkg{arrow} and \pkg{sf} packages) or a
+#'  \code{cell_boundaries} folder of HDF5 files, one per field of view
+#'  (requires the \pkg{rhdf5} package). The parquet file is used if both exist.
+#'  Only if \code{import_segments = TRUE}
+#'  \item \code{detected_transcripts.csv}: transcript coordinates, only
+#'  if \code{import_molecules = TRUE}
+#' }
+#'
+#' Coordinates are kept in the micron space of MERSCOPE and are flipped along
+#' the y axis as in \link{importXenium}. The micron coordinates in the cell
+#' metadata (\code{center_x}, \code{min_x}, ...) are not imported as cell
+#' metadata since they are represented by the coordinates of the assay.
+#' Molecules are connected to cells by the \code{cell_id} column of
+#' \code{detected_transcripts.csv}, which is only available in more recent
+#' versions of MERSCOPE.
+#'
+#' @importFrom data.table fread
+#' @importFrom ids random_id
+#'
+#' @export
+#'
+importMERFISH <- function(
+  dir.path,
+  assay_name = "MERFISH",
+  sample_name = NULL,
+  z_index = 3,
+  spatial = "main",
+  import_segments = TRUE,
+  import_molecules = FALSE,
+  import_blanks = FALSE,
+  verbose = TRUE,
+  ...
+) {
+  if (!is.numeric(z_index) || length(z_index) != 1) {
+    stop("'z_index' should be a single number!")
+  }
+
+  # find files before reading any of them
+  counts_file <- findMERFISHFile(dir.path, "cell_by_gene")
+  metadata_file <- findMERFISHFile(dir.path, "cell_metadata")
+  if (import_segments) {
+    boundaries <- findMERFISHBoundaries(dir.path)
+  }
+  if (import_molecules) {
+    transcripts_file <- findMERFISHFile(dir.path, "detected_transcripts")
+  }
+
+  # check the packages to read cell boundaries before reading any of the files
+  if (import_segments && boundaries$type == "parquet") {
+    if (!requireNamespace("arrow", quietly = TRUE)) {
+      stop(
+        "Please install arrow package to read the cell boundaries!: ",
+        "install.packages('arrow')"
+      )
+    }
+    if (!requireNamespace("sf", quietly = TRUE)) {
+      stop(
+        "Please install sf package to read the cell boundaries!: ",
+        "install.packages('sf')"
+      )
+    }
+  } else if (import_segments && !requireNamespace("rhdf5", quietly = TRUE)) {
+    stop(
+      "Please install rhdf5 package to read the cell boundaries!: ",
+      "BiocManager::install('rhdf5')"
+    )
+  }
+
+  # cell assay
+  if (verbose) {
+    message("Creating cell level assay ...")
+  }
+
+  # raw counts
+  counts <- data.table::fread(counts_file, colClasses = list(character = 1L))
+  cells <- counts[[1]]
+  data.table::set(counts, j = 1L, value = NULL)
+  genes <- colnames(counts)
+  counts <- t(Matrix::Matrix(as.matrix(counts), sparse = TRUE))
+  rownames(counts) <- make.unique(genes)
+  colnames(counts) <- cells
+  if (!import_blanks) {
+    counts <- counts[!grepl("^blank", genes, ignore.case = TRUE), ]
+  }
+
+  # cell metadata
+  metadata <- as.data.frame(data.table::fread(
+    metadata_file,
+    colClasses = list(character = 1L)
+  ))
+  rownames(metadata) <- metadata[[1]]
+  metadata <- metadata[, -1, drop = FALSE]
+  if (!all(c("center_x", "center_y") %in% colnames(metadata))) {
+    stop("The cell metadata should have 'center_x' and 'center_y' columns!")
+  }
+
+  # cells with both counts and metadata
+  cells <- intersect(colnames(counts), rownames(metadata))
+  if (length(cells) < ncol(counts)) {
+    warning(
+      ncol(counts) - length(cells),
+      " cells in the count matrix have no cell metadata and are removed!"
+    )
+  }
+
+  # segments, VoltRon needs one boundary for each cell
+  segments <- list()
+  if (import_segments) {
+    if (verbose) {
+      message(
+        "Reading cell boundaries from ",
+        ifelse(boundaries$type == "parquet", "a parquet file", "HDF5 files"),
+        " ..."
+      )
+    }
+    if (boundaries$type == "parquet") {
+      segments <- readMERFISHParquetSegments(boundaries$path, cells, z_index)
+    } else {
+      segments <- readMERFISHHDF5Segments(boundaries$path, cells, z_index)
+    }
+    if (length(segments) < length(cells)) {
+      warning(
+        length(cells) - length(segments),
+        " cells have no cell boundaries and are removed!"
+      )
+      cells <- cells[cells %in% names(segments)]
+    }
+  }
+  if (length(cells) == 0) {
+    stop(
+      "There are no cells with counts, metadata",
+      ifelse(import_segments, " and cell boundaries!", "!")
+    )
+  }
+  counts <- counts[, cells, drop = FALSE]
+  metadata <- metadata[cells, , drop = FALSE]
+
+  # coordinates, flip the y axis as in Xenium
+  coords <- as.matrix(metadata[, c("center_x", "center_y")])
+  colnames(coords) <- c("x", "y")
+  range_coords <- range(coords[, 2])
+  coords[, 2] <- range_coords[2] - coords[, 2] + range_coords[1]
+  if (import_segments) {
+    segments <- Map(
+      function(sg, cell) {
+        data.frame(
+          cell_id = cell,
+          x = sg[, 1],
+          y = range_coords[2] - sg[, 2] + range_coords[1]
+        )
+      },
+      segments[cells],
+      cells
+    )
+  }
+
+  # the micron coordinates are represented by the coordinates of the assay
+  metadata <- metadata[,
+    !colnames(metadata) %in%
+      c("center_x", "center_y", "min_x", "min_y", "max_x", "max_y"),
+    drop = FALSE
+  ]
+
+  # create VoltRon object for cells
+  cell_object <- formVoltRon(
+    counts,
+    metadata = metadata,
+    image = NULL,
+    coords,
+    segments = segments,
+    main.assay = assay_name,
+    assay.type = "cell",
+    spatial = spatial,
+    sample_name = sample_name,
+    feature_name = "RNA",
+    ...
+  )
+
+  # molecule assay
+  if (!import_molecules) {
+    return(cell_object)
+  }
+  if (verbose) {
+    message("Creating molecule level assay ...")
+  }
+
+  # transcripts
+  header <- colnames(data.table::fread(transcripts_file, nrows = 0))
+  subcellular_data <- data.table::fread(
+    transcripts_file,
+    colClasses = list(
+      character = intersect(c("cell_id", "transcript_id"), header)
+    )
+  )
+  required <- c("global_x", "global_y", "global_z", "gene")
+  if (!all(required %in% colnames(subcellular_data))) {
+    stop(
+      "The transcripts file should have the columns: ",
+      paste(required, collapse = ", ")
+    )
+  }
+
+  # the first column of the file is the row index
+  if ("V1" %in% colnames(subcellular_data)) {
+    data.table::set(subcellular_data, j = "V1", value = NULL)
+  }
+
+  # blank barcodes
+  if (!import_blanks) {
+    genes <- unique(subcellular_data[["gene"]])
+    blanks <- genes[grepl("^blank", genes, ignore.case = TRUE)]
+    subcellular_data <- subcellular_data[
+      !subcellular_data[["gene"]] %in% blanks,
+    ]
+  }
+
+  # coordinates
+  mol_coords <- cbind(
+    x = subcellular_data[["global_x"]],
+    y = subcellular_data[["global_y"]],
+    z = subcellular_data[["global_z"]]
+  )
+  mol_coords[, "y"] <- range_coords[2] - mol_coords[, "y"] + range_coords[1]
+
+  # molecule ids, unique within the VoltRon object
+  set.seed(nrow(subcellular_data))
+  postfix <- paste0("_", ids::random_id(bytes = 3, use_openssl = FALSE))
+  mol_ids <- subcellular_data[["transcript_id"]] %||%
+    seq_len(nrow(subcellular_data))
+  mol_ids <- paste0(mol_ids, postfix)
+  rownames(mol_coords) <- mol_ids
+
+  # metadata, "x" and "y" are the coordinates within the field of view
+  mol_cells <- subcellular_data[["cell_id"]]
+  data.table::setnames(
+    subcellular_data,
+    c("x", "y"),
+    c("x_fov", "y_fov"),
+    skip_absent = TRUE
+  )
+  for (col in c(
+    "cell_id",
+    "transcript_id",
+    "global_x",
+    "global_y",
+    "global_z"
+  )) {
+    if (col %in% colnames(subcellular_data)) {
+      data.table::set(subcellular_data, j = col, value = NULL)
+    }
+  }
+  data.table::set(subcellular_data, j = "id", value = mol_ids)
+  data.table::set(subcellular_data, j = "assay_id", value = "Assay1")
+  data.table::setcolorder(subcellular_data, "id")
+
+  # create VoltRon assay for molecules
+  mol_assay <- formAssay(
+    coords = mol_coords,
+    type = "molecule",
+    main_spatial = spatial
+  )
+
+  # merge assays in one section
+  if (verbose) {
+    message("Merging assays ...")
+  }
+  sample.metadata <- SampleMetadata(cell_object)
+  object <- addAssay(
+    cell_object,
+    assay = mol_assay,
+    metadata = subcellular_data,
+    assay_name = paste0(assay_name, "_mol"),
+    sample = sample.metadata["Assay1", "Sample"],
+    layer = sample.metadata["Assay1", "Layer"]
+  )
+
+  # connectivity, molecules that are not within a cell have no cell_id, e.g. -1
+  if (is.null(mol_cells)) {
+    if (verbose) {
+      message(
+        "There is no 'cell_id' column in the transcripts file, ",
+        "molecules are not connected to cells."
+      )
+    }
+    return(object)
+  }
+  mol_cells <- paste0(mol_cells, "_Assay1")
+  assigned <- mol_cells %in% vrSpatialPoints(cell_object)
+  if (any(assigned)) {
+    object <- addLayerConnectivity(
+      object,
+      connectivity = data.table::data.table(
+        transcript_id = mol_ids[assigned],
+        cell_id = mol_cells[assigned]
+      ),
+      sample = sample.metadata["Assay1", "Sample"],
+      layer = sample.metadata["Assay1", "Layer"]
+    )
+  }
+
+  # return
+  return(object)
+}
+
+#' findMERFISHFile
+#'
+#' Find a CSV file of a MERSCOPE output folder, e.g. cell_by_gene.csv, which
+#' can have a suffix (cell_by_gene_S1R1.csv) and can be gzipped.
+#'
+#' @param dir.path path to the MERSCOPE output folder
+#' @param name the name of the file without extensions
+#'
+#' @noRd
+findMERFISHFile <- function(dir.path, name) {
+  if (!dir.exists(dir.path)) {
+    stop("There are no folder named '", dir.path, "'!")
+  }
+  files <- list.files(
+    dir.path,
+    pattern = paste0(name, "[_a-zA-Z0-9]*\\.csv(\\.gz)?$"),
+    full.names = TRUE
+  )
+  if (length(files) == 0) {
+    stop("There are no file named '", name, ".csv' in the path")
+  }
+  files[1]
+}
+
+#' findMERFISHBoundaries
+#'
+#' Find the cell boundaries of a MERSCOPE output folder which are either in a
+#' single parquet file or in a folder of HDF5 files.
+#'
+#' @param dir.path path to the MERSCOPE output folder
+#'
+#' @return a list of the type of boundaries (parquet or hdf5) and the file(s)
+#'
+#' @noRd
+findMERFISHBoundaries <- function(dir.path) {
+  parquet_file <- list.files(
+    dir.path,
+    pattern = "cell_boundaries[_a-zA-Z0-9]*\\.parquet$",
+    full.names = TRUE
+  )
+  if (length(parquet_file) > 0) {
+    return(list(type = "parquet", path = parquet_file[1]))
+  }
+  hdf5_files <- list.files(
+    file.path(dir.path, "cell_boundaries"),
+    pattern = "\\.(hdf5|h5)$",
+    full.names = TRUE
+  )
+  if (length(hdf5_files) > 0) {
+    return(list(type = "hdf5", path = hdf5_files))
+  }
+  stop(
+    "There are no file named 'cell_boundaries.parquet' or folder named ",
+    "'cell_boundaries' with HDF5 files in the path, ",
+    "use 'import_segments = FALSE' to import cells without cell boundaries"
+  )
+}
+
+#' readMERFISHParquetSegments
+#'
+#' Read cell boundaries from the parquet file of MERSCOPE, where the boundary
+#' of each cell at each z-plane is a WKB geometry.
+#'
+#' @param file the parquet file
+#' @param cells the cells to read
+#' @param z_index the z-plane of the boundaries
+#'
+#' @return a named list of matrices of vertices (x, y), one for each cell
+#'
+#' @noRd
+readMERFISHParquetSegments <- function(file, cells, z_index) {
+  # entity IDs are large integers, read them as strings
+  boundaries <- arrow::read_parquet(
+    file,
+    col_select = c("EntityID", "ZIndex", "Geometry"),
+    as_data_frame = FALSE
+  )
+  entity_ids <- as.vector(boundaries$EntityID$cast(arrow::string()))
+  z_planes <- as.vector(boundaries$ZIndex)
+
+  # one boundary for each cell, from the z-plane closest to z_index
+  rows <- which(entity_ids %in% cells)
+  rows <- rows[order(
+    entity_ids[rows],
+    abs(z_planes[rows] - z_index),
+    z_planes[rows]
+  )]
+  rows <- rows[!duplicated(entity_ids[rows])]
+
+  # geometries are in WKB
+  geometries <- as.data.frame(boundaries[rows, "Geometry"])[["Geometry"]]
+  geometries <- sf::st_as_sfc(structure(as.list(geometries), class = "WKB"))
+  segments <- lapply(geometries, getMERFISHLargestRing)
+  names(segments) <- entity_ids[rows]
+  segments[!vapply(segments, is.null, logical(1))]
+}
+
+#' readMERFISHHDF5Segments
+#'
+#' Read cell boundaries from the HDF5 files of MERSCOPE, one file for each field
+#' of view with the structure
+#' featuredata/<cell>/zIndex_<z>/p_0/coordinates.
+#'
+#' @param files the HDF5 files
+#' @param cells the cells to read
+#' @param z_index the z-plane of the boundaries
+#'
+#' @return a named list of matrices of vertices (x, y), one for each cell
+#'
+#' @noRd
+readMERFISHHDF5Segments <- function(files, cells, z_index) {
+  segments <- list()
+  for (file in files) {
+    # cells at the borders of fields of view can be in more than one file
+    segments <- c(
+      segments,
+      readMERFISHHDF5File(file, setdiff(cells, names(segments)), z_index)
+    )
+  }
+  segments
+}
+
+#' readMERFISHHDF5File
+#'
+#' Read the cell boundaries of one HDF5 file. Only the dataset of the requested
+#' z-plane is read for each cell since reading all seven planes is much slower.
+#'
+#' @param file the HDF5 file
+#' @param cells the cells to read, if they are in the file
+#' @param z_index the z-plane of the boundaries
+#'
+#' @noRd
+readMERFISHHDF5File <- function(file, cells, z_index) {
+  contents <- rhdf5::h5ls(file, recursive = 2)
+  file_cells <- intersect(
+    contents$name[contents$group == "/featuredata"],
+    cells
+  )
+
+  fid <- rhdf5::H5Fopen(file, flags = "H5F_ACC_RDONLY")
+  on.exit(rhdf5::H5Fclose(fid))
+  segments <- lapply(file_cells, function(cell) {
+    cell_path <- paste0("featuredata/", cell)
+    plane_path <- paste0(cell_path, "/zIndex_", z_index)
+    if (rhdf5::H5Lexists(fid, plane_path)) {
+      parts <- rhdf5::h5read(fid, plane_path)
+    } else {
+      # use the z-plane closest to z_index
+      feature <- rhdf5::h5read(fid, cell_path)
+      planes <- grep("^zIndex_[0-9]+$", names(feature), value = TRUE)
+      if (length(planes) == 0) {
+        return(NULL)
+      }
+      z_planes <- as.integer(sub("^zIndex_", "", planes))
+      parts <- feature[[planes[order(abs(z_planes - z_index), z_planes)[1]]]]
+    }
+    vertices <- drop(
+      parts[["p_0"]][["coordinates"]] %||% parts[[1]][["coordinates"]]
+    )
+
+    # the orientation of the array depends on how the file is read
+    if (!is.matrix(vertices)) {
+      return(NULL)
+    }
+    if (nrow(vertices) == 2 && ncol(vertices) != 2) {
+      vertices <- t(vertices)
+    }
+    cleanMERFISHRing(vertices)
+  })
+  names(segments) <- file_cells
+  segments[!vapply(segments, is.null, logical(1))]
+}
+
+#' getMERFISHLargestRing
+#'
+#' Get the exterior ring of the largest polygon of a (multi)polygon geometry
+#'
+#' @param geometry a POLYGON or MULTIPOLYGON geometry of the sf package
+#'
+#' @noRd
+getMERFISHLargestRing <- function(geometry) {
+  if (length(geometry) == 0) {
+    return(NULL)
+  }
+  if (inherits(geometry, "MULTIPOLYGON")) {
+    rings <- lapply(unclass(geometry), "[[", 1)
+  } else if (inherits(geometry, "POLYGON")) {
+    rings <- list(unclass(geometry)[[1]])
+  } else {
+    return(NULL)
+  }
+
+  # area of rings with the shoelace formula
+  areas <- vapply(
+    rings,
+    function(ring) {
+      x <- ring[, 1]
+      y <- ring[, 2]
+      abs(sum(x * c(y[-1], y[1]) - c(x[-1], x[1]) * y)) / 2
+    },
+    numeric(1)
+  )
+  cleanMERFISHRing(rings[[which.max(areas)]])
+}
+
+#' cleanMERFISHRing
+#'
+#' Keep the x and y coordinates of a ring, without repeating the first vertex
+#' at the end.
+#'
+#' @param ring a matrix of vertices
+#'
+#' @noRd
+cleanMERFISHRing <- function(ring) {
+  ring <- ring[, 1:2, drop = FALSE]
+  if (nrow(ring) > 3 && all(ring[1, ] == ring[nrow(ring), ])) {
+    ring <- ring[-nrow(ring), , drop = FALSE]
+  }
+  colnames(ring) <- c("x", "y")
+  ring
+}
+
+####
 # Spatial Genomics ####
 ####
 
@@ -1997,7 +2600,8 @@ generateCosMxImage <- function(
 #' @param sample_name the name of the sample
 #' @param use_image if TRUE, the DAPI image will be used.
 #' @param resolution_level the level of resolution within TIFF image. Default: 7 (971x638)
-#' @param image_name the image name of the Xenium assay, Default: main
+#' @param image_name (deprecated) the name of the spatial coordinate system, Default: main
+#' @param spatial the name of the spatial coordinate system, Default: main
 #' @param channel_name the channel name of the image of the Xenium assay, Default: DAPI
 #' @param import_molecules if TRUE, molecule assay will be created along with cell assay.
 #' @param verbose verbose
@@ -2018,7 +2622,8 @@ importGenePS <- function(
   sample_name = NULL,
   use_image = TRUE,
   resolution_level = 7,
-  image_name = "main",
+  spatial = "main",
+  image_name = NULL,
   channel_name = "DAPI",
   import_molecules = FALSE,
   verbose = TRUE,
@@ -2091,6 +2696,11 @@ importGenePS <- function(
     stop("There are no files ending with '_cellcoordinate.csv' in the path")
   }
 
+  # get spatial name
+  if (!is.null(spatial)) {
+    image_name <- spatial
+  }
+  
   # create VoltRon object for cells
   cell_object <- formVoltRon(
     rawdata,
@@ -2099,7 +2709,7 @@ importGenePS <- function(
     coords,
     main.assay = assay_name,
     assay.type = "cell",
-    image_name = image_name,
+    spatial = image_name,
     main_channel = channel_name,
     sample_name = sample_name,
     feature_name = "RNA",
@@ -2169,7 +2779,7 @@ importGenePS <- function(
         coords = coords,
         image = image,
         type = "molecule",
-        main_image = image_name,
+        main_spatial = image_name,
         main_channel = channel_name
       )
 
@@ -2226,7 +2836,8 @@ importGenePS <- function(
 #' @param h5ad.path path to h5ad file of STOmics output
 #' @param assay_name the assay name
 #' @param sample_name the name of the sample
-#' @param image_name the image name of the Visium assay, Default: main
+#' @param image_name (deprecated) the name of the spatial coordinate system, Default: main
+#' @param spatial the name of the spatial coordinate system, Default: main
 #' @param channel_name the channel name of the image of the Visium assay, Default: H&E
 #' @param ... additional parameters passed to \link{formVoltRon}
 #'
@@ -2237,7 +2848,8 @@ importSTOmics <- function(
   h5ad.path,
   assay_name = "STOmics",
   sample_name = NULL,
-  image_name = "main",
+  spatial = "main",
+  image_name = NULL,
   channel_name = "H&E",
   ...
 ) {
@@ -2275,6 +2887,11 @@ importSTOmics <- function(
     spot.radius = 0.5 + (binsize - 1),
     vis.spot.radius = 0.5 + (binsize - 1)
   )
+  
+  # get spatial name
+  if (!is.null(spatial)) {
+    image_name <- spatial
+  }
 
   # create VoltRon
   formVoltRon(
@@ -2284,7 +2901,7 @@ importSTOmics <- function(
     main.assay = assay_name,
     params = params,
     assay.type = "spot",
-    image_name = image_name,
+    spatial = image_name,
     main_channel = channel_name,
     sample_name = sample_name,
     feature_name = "RNA",
@@ -2307,7 +2924,8 @@ importSTOmics <- function(
 #' @param dir.path path to PhenoCycler output folder
 #' @param assay_name the assay name of the SR object
 #' @param sample_name the name of the sample
-#' @param image_name the image name of the Xenium assay, Default: main
+#' @param image_name (deprecated) the name of the spatial coordinate system, Default: main
+#' @param spatial the name of the spatial coordinate system, Default: main
 #' @param type Specify which type matrix is being provided.
 #' \itemize{
 #'  \item \dQuote{\code{processor}}: matrix generated by CODEX Processor
@@ -2326,7 +2944,8 @@ importPhenoCycler <- function(
   dir.path,
   assay_name = "PhenoCycler",
   sample_name = NULL,
-  image_name = "main",
+  spatial = "main",
+  image_name = NULL,
   type = c('inform', 'processor', 'qupath'),
   filter = 'DAPI|Blank|Empty',
   inform.quant = c('mean', 'total', 'min', 'max', 'std'),
@@ -2400,6 +3019,11 @@ importPhenoCycler <- function(
     }
   }
 
+  # get spatial name
+  if (!is.null(spatial)) {
+    image_name <- spatial
+  }
+  
   # voltron object
   object <- formVoltRon(
     data = rawdata,
@@ -2409,7 +3033,7 @@ importPhenoCycler <- function(
     assay.type = "cell",
     sample_name = sample_name,
     main.assay = assay_name,
-    image_name = image_name,
+    spatial = image_name,
     feature_name = "RNA",
     ...
   )
@@ -2668,7 +3292,8 @@ readPhenoCyclerMat <- function(
 #' @param h5ad.path path to h5ad file of STOmics output
 #' @param assay_name the assay name
 #' @param sample_name the name of the sample
-#' @param image_name the image name of the Visium assay, Default: main
+#' @param image_name (deprecated) the name of the spatial coordinate system, Default: main
+#' @param spatial the name of the spatial coordinate system, Default: main
 #' @param channel_name the channel name of the image of the Visium assay, Default: H&E
 #' @param verbose verbose
 #' @param ... additional parameters passed to \link{formVoltRon}
@@ -2681,7 +3306,8 @@ importOpenST <- function(
   h5ad.path,
   assay_name = "OpenST",
   sample_name = NULL,
-  image_name = "main",
+  spatial = "main",
+  image_name = NULL,
   channel_name = "H&E",
   verbose = TRUE,
   ...
@@ -2726,6 +3352,11 @@ importOpenST <- function(
     metadata$n_sections <- sections <- 1
   }
 
+  # get spatial name
+  if (!is.null(spatial)) {
+    image_name <- spatial
+  }
+  
   # get individual sections as voltron data if there are any
   vr_data_list <- list()
   if (verbose) {
@@ -2745,7 +3376,7 @@ importOpenST <- function(
         coords = cur_coords,
         main.assay = assay_name,
         sample_name = paste0("Section", sections[i]),
-        image_name = image_name,
+        spatial = image_name,
         main_channel = channel_name,
         feature_name = "RNA",
         ...
@@ -2793,7 +3424,8 @@ importOpenST <- function(
 #' @param size the size of the in situ pixel (defualt is 10 (micron))
 #' @param assay_name the assay name
 #' @param sample_name the name of the sample
-#' @param image_name the image name of the Visium assay, Default: main
+#' @param image_name (deprecated) the name of the spatial coordinate system, Default: main
+#' @param spatial the name of the spatial coordinate system, Default: main
 #' @param channel_name the channel name of the image of the Visium assay, Default: H&E
 #' @param ... additional parameters passed to \link{formVoltRon}
 #'
@@ -2806,7 +3438,8 @@ importDBITSeq <- function(
   size = 10,
   assay_name = "DBIT-Seq",
   sample_name = NULL,
-  image_name = "main",
+  spatial = "main",
+  image_name = NULL,
   channel_name = "H&E",
   ...
 ) {
@@ -2820,13 +3453,15 @@ importDBITSeq <- function(
   rnadata <- t(as.matrix(rnadata))
 
   # count matrix Protein
-  protdata <- utils::read.table(
-    path.prot,
-    header = TRUE,
-    sep = "\t",
-    row.names = 1
-  )
-  protdata <- t(as.matrix(protdata))
+  if (!is.null(path.prot)) {
+    protdata <- utils::read.table(
+      path.prot,
+      header = TRUE,
+      sep = "\t",
+      row.names = 1
+    )
+    protdata <- t(as.matrix(protdata))
+  }
 
   # coords
   coords <- sapply(colnames(rnadata), function(x) {
@@ -2843,6 +3478,11 @@ importDBITSeq <- function(
   )
   coords <- coords * size * 3 / 2
 
+  # get spatial name
+  if (!is.null(spatial)) {
+    image_name <- spatial
+  }
+  
   # make voltron object
   object <- formVoltRon(
     data = rnadata,
@@ -2850,7 +3490,7 @@ importDBITSeq <- function(
     image = NULL,
     assay.type = "spot",
     params = params,
-    image_name = "main",
+    spatial = image_name,
     main.assay = assay_name,
     sample_name = sample_name,
     feature_name = "RNA",
@@ -2883,9 +3523,10 @@ importDBITSeq <- function(
 #'
 #' @param image a single or a list of image paths or magick-image objects
 #' @param tile.size the size of tiles
-#' @param segments Either a list of segments or a GeoJSON file. This will
-#' result in a second assay in the VoltRon object to be created
-#' @param image_name the image name of the Image assay, Default: main
+#' @param segments Either a list of segments. This will result in a second 
+#' assay in the VoltRon object to be created
+#' @param image_name (deprecated) the name of the spatial coordinate system, Default: main
+#' @param spatial the name of the spatial coordinate system, Default: main
 #' @param channels the channel names of the images if multiple
 #' images are provided
 #' @param series the series IDs of the pyramidal image,
@@ -2902,12 +3543,12 @@ importDBITSeq <- function(
 #' @examples
 #' # single image
 #' imgfile <- system.file("extdata", "DAPI.tif", package = "VoltRon")
-#' vrdata <- importImageData(imgfile, image_name = "main")
+#' vrdata <- importImageData(imgfile, spatial = "main")
 #'
 #' # multiple images
 #' imgfile <- c(system.file("extdata", "DAPI.tif", package = "VoltRon"),
 #'              system.file("extdata", "DAPI.tif", package = "VoltRon"))
-#' vrdata <- importImageData(imgfile, image_name = "main",
+#' vrdata <- importImageData(imgfile, spatial = "main",
 #'                                    channels = c("DAPI", "DAPI2"))
 #'
 #' @export
@@ -2915,7 +3556,8 @@ importImageData <- function(
   image,
   tile.size = 10,
   segments = NULL,
-  image_name = "main",
+  spatial = "main",
+  image_name = NULL,
   channels = NULL,
   series = 1,
   resolution = NULL,
@@ -2959,6 +3601,11 @@ importImageData <- function(
   # metadata
   metadata <- data.table::data.table(id = rownames(coords))
 
+  # get spatial name
+  if (!is.null(spatial)) {
+    image_name <- spatial
+  }
+  
   # create voltron object with tiles
   object <- formVoltRon(
     data = NULL,
@@ -2968,7 +3615,7 @@ importImageData <- function(
     main.assay = "ImageData",
     assay.type = "tile",
     params = list(tile.size = tile.size),
-    image_name = image_name,
+    spatial = image_name,
     ...
   )
 
@@ -2976,14 +3623,8 @@ importImageData <- function(
   if (is.null(segments)) {
     return(object)
   } else {
-    # check if segments are paths
-    if (inherits(segments, "character")) {
-      if (grepl(".geojson$", segments)) {
-        segments <- generateSegments(geojson.file = segments)
-      } else {
-        stop("Only lists or GeoJSON files are accepted as segments input!")
-      }
-    }
+    # check segments
+    segments <- checkSegments(segments)
 
     # make coordinates out of segments
     coords <- t(vapply(
@@ -3001,7 +3642,7 @@ importImageData <- function(
       segments = segments,
       image = image,
       type = "ROI",
-      main_image = image_name
+      main_spatial = image_name
     )
 
     # add segments as assay
@@ -3026,9 +3667,10 @@ importImageData <- function(
 #'
 #' @param measurements measurements
 #' @param image a single or a list of image paths or magick-image objects
-#' @param segments Either a list of segments or a GeoJSON file. This will
-#' result in a second assay in the VoltRon object to be created
-#' @param image_name the image name of the Image assay, Default: main
+#' @param segments Either a list of segments. This will result in a second 
+#' assay in the VoltRon object to be created
+#' @param image_name (deprecated) the name of the spatial coordinate system, Default: main
+#' @param spatial the name of the spatial coordinate system, Default: main
 #' @param channels the channel names of the images if multiple
 #' images are provided
 #' @param series the series IDs of the pyramidal image,
@@ -3038,14 +3680,15 @@ importImageData <- function(
 #' @param ... additional parameters passed to \link{formVoltRon}
 #'
 #' @importFrom magick image_read image_info
-#' @importFrom data.table data.table
+#' @importFrom data.table data.table fread
 #'
 #' @export
 importQuPathIF <- function(
     measurements,
     image,
     segments,
-    image_name = "main",
+    spatial = "main",
+    image_name = NULL,
     channels = NULL,
     series = 1,
     resolution = NULL,    
@@ -3062,22 +3705,19 @@ importQuPathIF <- function(
   )
   
   # rawdata
-  rawdata <- read.table(file = measurements, header = TRUE)
-  rawdata <- t(rawdata)
-  
-  # check if segments are paths
-  if (inherits(segments, "character")) {
-    if (grepl(".geojson$", segments)) {
-      segments <- generateSegments(geojson.file = segments)
-      segments <- segments[-1]
-    } else {
-      stop("Only lists or GeoJSON files are accepted as segments input!")
-    }
+  if(inherits(measurements, "character")){
+    rawdata <- data.table::fread(file = measurements, drop = 1)
+    rawdata <- t(rawdata) 
+  } else {
+    rawdata <- measurements
   }
+  
+  # check segments
+  segments <- checkSegments(segments)
   
   # check dimensions
   if(length(segments) != ncol(rawdata))
-    stop("")
+    stop("segments and data matrix have non-matching observations!")
   
   # make coordinates out of segments
   coords <- t(vapply(
@@ -3088,7 +3728,7 @@ importQuPathIF <- function(
     numeric(2)
   ))
   rownames(coords) <- names(segments)
-  
+
   # assign cell names
   cellID <- paste0("Cell", 1:length(segments))
   metadata <- data.frame(row.names = cellID)
@@ -3096,6 +3736,11 @@ importQuPathIF <- function(
   names(segments) <- cellID
   rownames(coords) <- cellID
 
+  # get spatial name
+  if (!is.null(spatial)) {
+    image_name <- spatial
+  }
+  
   # create voltron object with tiles
   object <- formVoltRon(
     data = rawdata,
@@ -3105,7 +3750,7 @@ importQuPathIF <- function(
     segments = segments,
     main.assay = "IF",
     assay.type = "cell",
-    image_name = image_name,
+    spatial = image_name,
     ...
   )
   
@@ -3133,7 +3778,7 @@ importQuPathIF <- function(
 #' @param is.RGB If TRUE, all three channel images will be converted to RGB 
 #' images. 
 #' 
-#' @importFrom magick image_read image_info
+#' @importFrom magick image_read image_info image_convert
 #' @importFrom data.table data.table
 #' @importFrom EBImage as.Image colorMode
 #'
@@ -3145,23 +3790,27 @@ importImage <- function(
   resolution = NULL,
   is.RGB = TRUE
 ) {
-  # check if image is ome.tiff
+  # Rbioformat pyramid images
+  formats <- paste(
+    paste0(.PYRAMID_FORMATS, "$"), 
+    collapse = "|")
+  # check if image is a Bioformats compatible image
   if (is.character(image)) {
-    if (any(grepl(".ome.tiff$|.ome.tif$", image))) {
+    if (any(grepl(formats, image))) {
       if (!requireNamespace('RBioFormats')) {
         stop(
-          "Please install RBioFormats package to images from the ome.tiff ",
+          "Please install RBioFormats package to import pyramid images ",
           "file!: BiocManager::install('RBioFormats')"
         )
       }
       if (is.null(resolution)) {
         stop(
-          "For importing images from ome.tiff files, please specify ",
+          "For importing images from pyramids, please specify ",
           "resolution. See help(read.metadata) from RBioFormats package."
         )
       }
       if (length(image) > 1) {
-        stop("Only a single ome.tiff file should be used at a time!")
+        stop("Only a single pyramid image file should be used at a time!")
       }
     }
   } else {
@@ -3180,10 +3829,6 @@ importImage <- function(
       # check if image exists
       if (is.character(img)) {
         if (file.exists(img)) {
-          # Rbioformat pyramid images
-          formats <- paste(
-            paste0(.PYRAMID_FORMATS, "$"), 
-            collapse = "|")
           if (grepl(formats, img)) {
             # check image channel size
             channelIDs <- .checkOmeTiffChannels(
@@ -3212,7 +3857,10 @@ importImage <- function(
                   tmp <- img[,, i]
                   EBImage::colorMode(tmp) <- "Grayscale"
                   tmp <- tmp/max(tmp)
-                  magick::image_read(grDevices::as.raster(tmp))
+                  magick::image_convert(
+                    magick::image_read(grDevices::as.raster(tmp)), 
+                    colorspace = "gray"
+                  )
                 })
               }
             } else {
@@ -3221,6 +3869,7 @@ importImage <- function(
             }
             # regular tiff images
           } else {
+            # TODO: should this be converted to a grayscale too ?
             img <- magick::image_read(img)
           }
         } else {
@@ -3249,102 +3898,47 @@ importImage <- function(
   return(image)
 }
 
-
 #' generateSegments
 #'
 #' The function to import segments from a geojson file
 #'
-#' @param geojson.file the GeoJSON file, typically generated by QuPath software
+#' @param object an object of sf class with each element having a geometry
+#' @param type spatial entity type: ROI or cell
+#' @param nm the names of the segments, if not provided, \code{type} will be used.
 #'
-#' @importFrom rjson fromJSON
 #' @importFrom dplyr tibble
 #'
 #' @export
-generateSegments <- function(geojson.file) {
+generateSegments <- function(object, type = c("ROI", "cell"), nm = NULL) {
+  type <- match.arg(type)
+  
+  if(!requireNamespace("sf", quietly = TRUE))
+    stop("Please install sf package!: install.packages('sf')")
+  
   # get segments
-  if (inherits(geojson.file, "character")) {
-    if (file.exists(geojson.file)) {
-      segments <- rjson::fromJSON(file = geojson.file)
-    } else {
-      stop("geojson.file doesn't exist!")
-    }
-  } else {
-    stop("geojson.file should be the path to the GeoJSON file!")
-  }
-
-  # parse polygons as segments/ROIs
-  segments <- lapply(segments, function(x) {
-    type <- x$geometry$type
-    poly <- x$geometry$coordinates
-    if (grepl("Polygon", type)) {
-      poly <- as.data.frame(matrix(unlist(poly[[1]]), ncol = 2, byrow = TRUE))
-    }
-    colnames(poly) <- c("x", "y")
-    dplyr::tibble(poly)
-  })
-
-  # attach names to segments
-  segments <- mapply(
-    function(x, sgt) {
-      dplyr::tibble(data.frame(id = x, sgt))
-    },
-    seq_len(length(segments)),
-    segments,
-    SIMPLIFY = FALSE
-  )
-
-  # generate ROI names
-  names(segments) <- paste0("ROI", seq_len(length(segments)))
-
+  if (!inherits(object, "sf"))
+    stop("The input should be an sf object")
+  
+  # get geometry
+  geom <- sf::st_geometry(object) 
+  
+  # check polygons
+  geometry_types <- unique(sf::st_geometry_type(geom))
+  if(length(geometry_types) > 1 || !("POLYGON" %in% geometry_types))
+    stop("Only POLYGON geometries can be imported as segments!")
+  
+  # get names
+  nm <- if(is.null(nm)) paste0(type,1:nrow(object)) else nm
+  
+  segments <- mapply(function(x,y){
+    tmp <- sf::st_coordinates(x)[,c("X","Y")]
+    colnames(tmp) <- c("x", "y")
+    data.frame(id = y, tmp)
+  }, geom, nm, SIMPLIFY = FALSE)
+  names(segments) <- nm
+  
   # return
   return(segments)
-}
-
-#' generateGeoJSON_old
-#'
-#' Old version: generating geojson files from segments
-#'
-#' @param segments the segments, typically from \link{vrSegments}.
-#' @param file the GeoJSON file, typically to be used by QuPath software.
-#'
-#' @noRd
-generateGeoJSON_old <- function(segments, file) {
-  if (!requireNamespace('geojsonR')) {
-    stop("Please install geojsonR package for using geojsonR functions: ", 
-         "install.packages('geojsonR')")
-  }
-  
-  # get segments
-  if (!inherits(file, "character")) {
-    stop("file should be the path to the GeoJSON file!")
-  }
-  
-  # reshape segments
-  segments <- mapply(
-    function(id, sgt) {
-      poly <- na.omit(as.matrix(sgt[, c("x", "y")]))
-      poly <- rbind(poly, poly[1, , drop = FALSE])
-      poly <- as.list(data.frame(t(poly)))
-      names(poly) <- NULL
-      init <- geojsonR::TO_GeoJson$new()
-      geometry <- init$Polygon(list(poly), stringify = TRUE)
-      feature <- list(
-        type = "Feature",
-        id = id,
-        geometry = geometry[!names(geometry) %in% "json_dump"],
-        properties = list(objectType = "annotation")
-      )
-      feature
-    },
-    names(segments),
-    segments,
-    SIMPLIFY = FALSE,
-    USE.NAMES = FALSE
-  )
-  
-  # save as json
-  segments <- rjson::toJSON(segments)
-  write(segments, file = file)
 }
 
 #' generateGeoJSON
@@ -3407,17 +4001,20 @@ generateGeoJSON <- function(segments, file) {
   }
   
   # get metadata
-  omexml <- RBioFormats::read.omexml(img)
   meta <- RBioFormats::read.metadata(img)
   
   # find channel size given series and resolution
-  meta_list <- slot(meta, name = ".Data")
-  for (i in seq_len(length(meta_list))) {
-    cur_meta <- meta_list[[i]]$coreMetadata
-    if (cur_meta$series == series && cur_meta$resolutionLevel == resolution) {
-      sizeC <- cur_meta$sizeC
-      break
-    }
+  if(inherits(meta, "ImageMetadataList")){
+    meta_list <- slot(meta, name = ".Data")
+    for (i in seq_len(length(meta_list))) {
+      cur_meta <- meta_list[[i]]$coreMetadata
+      if (cur_meta$series == series && cur_meta$resolutionLevel == resolution) {
+        sizeC <- cur_meta$sizeC
+        break
+      }
+    } 
+  } else {
+    sizeC <- meta$coreMetadata$sizeC
   }
   
   # check channels

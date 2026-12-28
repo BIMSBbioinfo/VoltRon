@@ -13,7 +13,7 @@
 
 <title>Cell/Spot Analysis</title>
 
-<script src="site_libs/header-attrs-2.30/header-attrs.js"></script>
+<script src="site_libs/header-attrs-2.33/header-attrs.js"></script>
 <script src="site_libs/jquery-3.6.0/jquery-3.6.0.min.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <link href="site_libs/bootstrap-3.3.5/css/flatly.min.css" rel="stylesheet" />
@@ -29,6 +29,7 @@
        h6 {font-size: 12px;}
        code {color: inherit; background-color: rgba(0, 0, 0, 0.04);}
        pre:not([class]) { background-color: white }</style>
+<link href="site_libs/jqueryui-1.13.2/jquery-ui.min.css" rel="stylesheet" />
 <script src="site_libs/jqueryui-1.13.2/jquery-ui.min.js"></script>
 <link href="site_libs/tocify-1.9.1/jquery.tocify.css" rel="stylesheet" />
 <script src="site_libs/tocify-1.9.1/jquery.tocify.js"></script>
@@ -317,7 +318,9 @@ div.tocify {
 <div class="navbar navbar-default  navbar-fixed-top" role="navigation">
   <div class="container">
     <div class="navbar-header">
-      <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-bs-toggle="collapse" data-target="#navbar" data-bs-target="#navbar">
+      <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-bs-toggle="collapse"
+              data-target="#navbar" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false"
+              aria-label="Toggle navigation">
         <span class="icon-bar"></span>
         <span class="icon-bar"></span>
         <span class="icon-bar"></span>
@@ -335,10 +338,10 @@ div.tocify {
      
     <span class="caret"></span>
   </a>
-  <ul class="dropdown-menu" role="menu">
+  <ul class="dropdown-menu">
     <li class="dropdown-submenu">
       <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">Spatial Data Integration</a>
-      <ul class="dropdown-menu" role="menu">
+      <ul class="dropdown-menu">
         <li>
           <a href="registration.html">Spatial Data Alignment</a>
         </li>
@@ -352,7 +355,7 @@ div.tocify {
     </li>
     <li class="dropdown-submenu">
       <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">Downstream Analysis</a>
-      <ul class="dropdown-menu" role="menu">
+      <ul class="dropdown-menu">
         <li>
           <a href="roianalysis.html">ROI Analysis</a>
         </li>
@@ -369,7 +372,7 @@ div.tocify {
     </li>
     <li class="dropdown-submenu">
       <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">Utilities</a>
-      <ul class="dropdown-menu" role="menu">
+      <ul class="dropdown-menu">
         <li>
           <a href="interactive.html">Interactive Utilities</a>
         </li>
@@ -399,7 +402,7 @@ div.tocify {
      
     <span class="caret"></span>
   </a>
-  <ul class="dropdown-menu" role="menu">
+  <ul class="dropdown-menu">
     <li>
       <a href="https://bioinformatics.mdc-berlin.de">Altuna Lab/BIMSB Bioinfo</a>
     </li>
@@ -416,7 +419,7 @@ div.tocify {
      
     <span class="caret"></span>
   </a>
-  <ul class="dropdown-menu" role="menu">
+  <ul class="dropdown-menu">
     <li>
       <a href="https://github.com/BIMSBbioinfo/VoltRon">VoltRon</a>
     </li>
@@ -535,8 +538,7 @@ vrImages(Xen_R2)</code></pre>
 <p><br></p>
 <p>Once both VoltRon objects are created and images are well-tuned, we
 can merge these two into a single VoltRon object.</p>
-<pre class="r watch-out"><code>Xen_list &lt;- list(Xen_R1, Xen_R2)
-Xen_data &lt;- merge(Xen_list[[1]], Xen_list[-1])</code></pre>
+<pre class="r watch-out"><code>Xen_data &lt;- merge(Xen_R1, Xen_R2)</code></pre>
 <pre><code>VoltRon Object 
 XeniumR1: 
   Layers: Section1 
@@ -697,8 +699,73 @@ cells with increased expression of PGR.</p>
 <p><br></p>
 <pre class="r watch-out"><code>vrSpatialFeaturePlot(Xen_data, features = &quot;PGR&quot;, alpha = 1, 
                      n.tile = 250, background.color = &quot;black&quot;)</code></pre>
-<p><img width="100%" height="100%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/cellspot_spatial_xenium_pgr.png" class="center"></p>
-<p><br></p>
+<p><img width="100%" height="100%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/cellspot_spatial_xenium_pgr.png" class="center">
+<br></p>
+</div>
+<div id="single-cell-integration" class="section level2">
+<h2>Single Cell Integration</h2>
+<p>VoltRon supports the integration of VoltRon objects with Seurat or
+SingleCellExperiment objects to facilitate the integration of spatial
+and single cell omic data modalities. This integration enables both the
+transfer of features from the scRNA data that are originally not
+available in the spatial assay, or the transfer of annotations from the
+scRNA data that serves as a single cell omics reference.</p>
+<p>As the scRNA reference, we will use the 10x single cell FFPE dataset
+(GSE243275) generated from the same tissue block as the Xenium
+experiment. You can find the single cell data <a
+href="https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE243275">here</a>.</p>
+<p>We first import the scRNA data as a Seurat object and we also
+normalize the profile of each cell.</p>
+<pre class="r watch-out"><code>if (!requireNamespace(&quot;Seurat&quot;, quietly = TRUE))
+  install.packages(&quot;Seurat&quot;)
+library(Seurat)
+seu &lt;- Seurat::Read10X_h5(&quot;filtered_feature_bc_matrix.h5&quot;)
+seu &lt;- Seurat::CreateSeuratObject(seu)
+seu &lt;- Seurat::NormalizeData(seu, scale.factor = 10000)</code></pre>
+<p>To transfer the features of scRNA to the VoltRon object, we use the
+<code>transferData</code> function. If no features are provided, all
+features from the scRNA object will be transferred. After the transfer
+is complete, a new feature set for the target VoltRon assay will
+appear.</p>
+<pre class="r watch-out"><code>Xen_data &lt;- transferData(Xen_data, seu, to = &quot;Assay1&quot;, 
+                         features = VariableFeatures(seu))
+Xen_data</code></pre>
+<pre><code>VoltRon Object 
+XeniumR1: 
+  Layers: Section1 
+XeniumR2: 
+  Layers: Section1 
+Assays: Xenium(Main) 
+Features: RNA(Main) RNA_import </code></pre>
+<p>Now we can visualize features both existing in the Xenium panel such
+as FASN, and compare it with another tumor marker, e.g. SQLE, that are
+spatially correlated with FASN in this tissue section.</p>
+<pre class="r watch-out"><code>if (!requireNamespace(&quot;patchwork&quot;, quietly = TRUE))
+  install.packages(&quot;patchwork&quot;)
+library(patchwork)
+
+vrMainFeatureType(Xen_data) &lt;- &quot;RNA&quot;
+g1 &lt;- vrSpatialFeaturePlot(Xen_data, assay = &quot;Assay1&quot;, 
+                           features = &quot;FASN&quot;, n.tile = 200)
+vrMainFeatureType(Xen_data[[&quot;Assay1&quot;]]) &lt;- &quot;RNA_import&quot;
+g2 &lt;- vrSpatialFeaturePlot(Xen_data, assay = &quot;Assay1&quot;, 
+                           features = &quot;SQLE&quot;, n.tile = 200)
+g1 | g2</code></pre>
+<p><img width="100%" height="100%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/cellspot_transfer_features.png" class="center">
+<br></p>
+<p>VoltRon also allows transfering cell type annotations (or any
+metadata feature) from a single cell assay to a VoltRon assay. We use
+the cell metadata available in <a
+href="https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE243275">GSE243275</a>.</p>
+<pre class="r watch-out"><code>Xen_data &lt;- transferData(Xen_data, seu, to = &quot;Assay1&quot;, 
+                         features = &quot;CellType&quot;, 
+                         new_feature_name = &quot;CellType_scRNA&quot;)</code></pre>
+<p>Now we can visualize the transfered annotations on spatially-resolved
+cells.</p>
+<pre class="r watch-out"><code>vrSpatialPlot(Xen_data, assay = &quot;Assay1&quot;, group.by = &quot;CellType_scRNA&quot;, 
+              n.tile = 200)</code></pre>
+<p><img width="60%" height="60%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/cellspot_transfer_celltype.png" class="center">
+<br></p>
 </div>
 </div>
 <div id="visium-data-analysis" class="section level1">
@@ -986,14 +1053,18 @@ and heatmaps (<strong>vrHeatmapPlot</strong>) to further investigate the
 enrichment of markers across newly clustered datasets.
 <strong>Note:</strong> the vrHeatmapPlot function would require you to
 have the <strong>ComplexHeatmap</strong> package in your namespace.</p>
-<pre class="r watch-out"><code># install patchwork package
-if (!requireNamespace(&quot;ComplexHeatmap&quot;, quietly = TRUE))
+<pre class="r watch-out"><code># install packages if necessary
+if(!requireNamespace(&quot;ComplexHeatmap&quot;))
   BiocManager::install(&quot;ComplexHeatmap&quot;)
+if (!requireNamespace(&#39;viridisLite&#39;))
+  install.packages(&#39;viridisLite&#39;)
 library(ComplexHeatmap)
+library(viridisLite)
 
 # Visualize Markers
 vrHeatmapPlot(vr_merged, features = vrFeatures(vr_merged), 
-              group.by = &quot;MELC_Clusters&quot;, show_row_names = TRUE)</code></pre>
+              group.by = &quot;MELC_Clusters&quot;, show_row_names = TRUE, 
+              col = viridis(100))</code></pre>
 <p><img width="80%" height="80%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/cellspot_heatmapclusters.png" class="center"></p>
 <p><br></p>
 <pre class="r watch-out"><code>vrViolinPlot(vr_merged, features = c(&quot;CD3&quot;, &quot;SMA&quot;, &quot;Pancytokeratin&quot;, &quot;CCR2&quot;), 
@@ -1032,7 +1103,8 @@ href="https://www.nature.com/articles/s41592-021-01358-2">Palla et. al
 <p>Here, we will use the original cell type labels annotated by <a
 href="https://www.ncbi.nlm.nih.gov/pmc/articles/PMC9922044/">Mothes et.
 al 2023</a>.</p>
-<pre class="r watch-out"><code>neighborhood_results &lt;- vrNeighbourhoodEnrichment(vr_merged, group.by = &quot;Clusters&quot;, verbose = FALSE)</code></pre>
+<pre class="r watch-out"><code>neighborhood_results &lt;- vrNeighbourhoodEnrichment(vr_merged, group.by = &quot;Clusters&quot;, 
+                                                  verbose = FALSE)</code></pre>
 <p>The neighborhood analysis provides the results of:</p>
 <ul>
 <li>the <strong>association</strong> tests (whether cell types are
@@ -1046,17 +1118,26 @@ assess the impact of the results of the test (i.e. low number of
 abundance in one cell type may indicate low impact).</p>
 <pre class="r watch-out"><code>head(neighborhood_results)</code></pre>
 <div>
-<pre><code style="font-size: 9px;">   from_value     to_value   p_assoc   p_segreg      value p_assoc_adj p_segreg_adj n_from n_to AssayID unique.object_subset.Sample.
-1 CD163+ macs  CD163+ macs 0.0000000 1.00000000  0.4304110      0.0000   1.00000000     41   41  Assay1               control_case_3
-2 CD163+ macs CD4+ T cells 0.9380000 0.03300000 -0.3804436      0.9980   0.09762866     41   48  Assay1               control_case_3
-3 CD163+ macs  CD8+ Tcells 0.8779011 0.04339051 -0.9299209      0.9980   0.09762866     41   11  Assay1               control_case_3
-4 CD163+ macs     NK cells 0.8190000 0.08700000 -0.5373702      0.9980   0.15660000     41   15  Assay1               control_case_3
-5 CD163+ macs   endothelia 0.1230000 0.85100000  0.1155823      0.5535   0.95737500     41  139  Assay1               control_case_3
-6 CD163+ macs    epithelia 0.9320000 0.03600000 -0.4064646      0.9980   0.09762866     41   39  Assay1               control_case_3</code></pre>
+<pre><code style="font-size: 9px;">   from_value     to_value   p_assoc   p_segreg      value p_assoc_adj p_segreg_adj n_from n_to AssayID         Sample
+1 CD163+ macs  CD163+ macs 0.0000000 1.00000000  0.4304110      0.0000   1.00000000     41   41  Assay1 control_case_3
+2 CD163+ macs CD4+ T cells 0.9380000 0.03300000 -0.3804436      0.9980   0.09762866     41   48  Assay1 control_case_3
+3 CD163+ macs  CD8+ Tcells 0.8779011 0.04339051 -0.9299209      0.9980   0.09762866     41   11  Assay1 control_case_3
+4 CD163+ macs     NK cells 0.8190000 0.08700000 -0.5373702      0.9980   0.15660000     41   15  Assay1 control_case_3
+5 CD163+ macs   endothelia 0.1230000 0.85100000  0.1155823      0.5535   0.95737500     41  139  Assay1 control_case_3
+6 CD163+ macs    epithelia 0.9320000 0.03600000 -0.4064646      0.9980   0.09762866     41   39  Assay1 control_case_3</code></pre>
 </div>
 <p><br></p>
 <pre class="r watch-out"><code>vrNeighbourhoodEnrichmentPlot(neighborhood_results, assay = &quot;Assay1&quot;, type = &quot;assoc&quot;)</code></pre>
 <p><img width="70%" height="70%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/cellspot_neighenrichment.png" class="center"></p>
+<p>The co-occurrence test of cell type pairs can also be conducted
+across all assays at once, thus testing if cell type pairs are enriched
+across all assays. Neighbors are still found within each assay and
+labels are permuted within each assay, but the counts of each cell type
+pair are summed across assays before calculating permutation
+statistics.</p>
+<pre class="r watch-out"><code>neighborhood_results &lt;- vrNeighbourhoodEnrichment(vr_merged, group.by = &quot;Clusters&quot;, 
+                                                  verbose = FALSE, combine.assays = TRUE)
+vrNeighbourhoodEnrichmentPlot(neighborhood_results, type = &quot;assoc&quot;)</code></pre>
 </div>
 </div>
 

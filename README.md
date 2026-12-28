@@ -1,14 +1,14 @@
-[![R-CMD-CHECK](https://github.com/BIMSBbioinfo/VoltRon/actions/workflows/check.yml/badge.svg)](https://github.com/BIMSBbioinfo/VoltRon/actions/workflows/check.yml)
+[![R-CMD-CHECK](https://github.com/BIMSBbioinfo/VoltRon/actions/workflows/r-universe.yml/badge.svg)](https://github.com/BIMSBbioinfo/VoltRon/actions/workflows/r-universe.yml)
 [![DOI:10.1101/2023.12.15.571667](https://zenodo.org/badge/DOI/10.1101/2023.12.15.571667-x.svg)](https://doi.org/10.1101/2023.12.15.571667)
 [![Publish Docker image](https://github.com/BIMSBbioinfo/VoltRon/actions/workflows/docker.yml/badge.svg)](https://github.com/BIMSBbioinfo/VoltRon/actions/workflows/docker.yml)
 
-# VoltRon
+# VoltRon <a href="https://github.com/BIMSBbioinfo/VoltRon"><img src="man/figures/logo.png" alt="voltron website" align="right" height="180"/></a>
 
 ### Spatial omic analysis toolbox for multi-resolution and multi-omic integration using image registration
 
 ### [Website](https://bioinformatics.mdc-berlin.de/VoltRon/) | [Tutorials](https://bioinformatics.mdc-berlin.de/VoltRon/tutorials.html) | [Preprint](https://www.biorxiv.org/content/10.1101/2023.12.15.571667v1)
 
------
+<br>
 
 ![](https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/voltron_framework_box_io.png)
 
@@ -18,16 +18,23 @@
    
    <ul class="maintext2">
     <li style="padding-bottom: 10px">
-      <strong> Unique data structure </strong> of VoltRon allows users to seamlessly define tissue blocks, layers and multiple assay types in one R object.
-    </li>
-    <li style="padding-bottom: 10px">
-      <strong> End-to-end downstream data analysis </strong> for distinct spatial biology technologies are supported. VoltRon visualizes and analyzes regions of interests (ROIs), spots, cells, molecules and tiles **(under development)**.
-    </li>
-    <li style="padding-bottom: 10px">
-      <strong> Automated Image Registration </strong> incorporates <a href="https://opencv.org/">OpenCV</a> (fully embedded into the package using <a href="https://www.rcpp.org/">Rcpp</a>) to detect common features across images and achieves registration. Users may interact with built-in mini shiny apps to change alignment parameters and validate alignment accuracy.
-    </li>
-    <li style="padding-bottom: 10px">
-      <strong> Manual Image Registration </strong> helps users to select common features across spatial datasets using reference images stored in VoltRon objects. In case automated image registration doesn't work, you can still align images by manually picking landmark points.
+    <p style="padding-bottom: 3px"> 
+      <strong> Coarse-to-fine Image Alignment </strong> incorporates <a href="https://opencv.org/">OpenCV</a> (<strong>Coarse</strong>) and <a href="https://simpleitk.org/">SimpleITK</a> (<strong>Fine</strong>) tools to align images and spatial omics datasets across same or adjacent tissue sections. Users may interact with built-in mini shiny apps to change alignment parameters and validate alignment accuracy.
+    </p>
+    <ul class="maintext3">
+      <li style="padding-bottom: 10px">
+        <strong> Automated Image Registration </strong> uses SIFT and ORB methods (OpenCV) to detect common features across images automatically whereas B-Spline interpolation is used to improve alignment accuracy of local structures.   
+      </li>
+      <li style="padding-bottom: 10px">
+        <strong> Manual Image Registration </strong> helps users to select common features across spatial datasets using reference images stored in VoltRon objects. In case automated image registration doesn't work, you can still align images by manually picking landmark points. Users can also employ B-Spline interpolation after manual coarse alignment.
+      </li>
+      <li style="padding-bottom: 10px">
+        <strong> Non-rigid Image Registration </strong> is performed using both B-Spline (SimpleITK) and Thin-plate-spline (TPS, OpenCV) interpolation methods.
+      </li>
+      <li style="padding-bottom: 10px">
+        <strong> Image-free Alignment </strong> is performed for spatial datasets that are missing their images, i.e. when either or both datasets only have points (cells, spots etc). VoltRon rasterizes observations into images, and follows a semi-automated coarse-to-fine alignment approach: a manual landmark-guided coarse alignment followed by a fine alignment with B-spline (SimpleITK) or thin plate spline (TPS, OpenCV) interpolation, or with LDDMM (RSTalign, experimental).
+      </li>
+    </ul>  
     </li>
     <li style="padding-bottom: 10px">
     <p style="padding-bottom: 3px"> <strong> Spatially Aware Analysis </strong> allows detecting spatial patterns across cells, spots, molecules and other entities. </p>
@@ -44,22 +51,22 @@
     </ul>  
     </li>
     <li>
-    <p> <strong> Support for Big Data </strong> for VoltRon objects enables storing large feature data matrices and large microscopic images of tissues on disk without overloading memory, thus allowing analysis on large datasets with ease. VoltRon stores large images as pyramid structures to speed up visualization and data retrieval. </p>
-    </li>
-    <li style="padding-bottom: 10px">
-    <p> <strong> Interoperability across R/Python frameworks </strong> allows users to convert VoltRon objects to a large number of objects used by other spatial omic platforms such as Seurat, Squidpy (AnnData), SpatialExperiment (BioConductor) and Giotto. </p>
+    <p> <strong> Support for Larger-than-memory data </strong> enables storing large feature data matrices and large microscopic images of tissues on disk without overloading memory, thus allowing analysis on large datasets with ease. VoltRon stores large images as pyramid structures to speed up visualization and data retrieval. </p>
     </li>
   </ul>
 
-## Staying up-to-date
-
-To ask questions please use VoltRon discussion forum on google groups.
-
-- https://groups.google.com/forum/#!forum/voltron_discussion
-
 ## Installation
 
-Install from the GitHub repository using devtools (with R version 4.3.0 or higher):
+You can install for Linux, Windows and MacOS setups via [r-universe](https://bimsbbioinfo.r-universe.dev/builds) which you may require 
+R version >= 4.5.0:
+
+``` r
+install.packages('VoltRon', repos = c('https://bimsbbioinfo.r-universe.dev', 
+                                      'https://bioc.r-universe.dev',
+                                      'https://cloud.r-project.org'))
+```
+
+The development version can also be installed from GitHub repository using devtools:
 
 ``` r
 if (!require("devtools", quietly = TRUE))
@@ -77,22 +84,13 @@ On **Ubuntu** you may need [`libopencv-dev`](https://packages.debian.org/sid/lib
 sudo apt-get install libopencv-dev
 ```
 
-## Installation (R-universe)
-
-You can also install binaries for some Linux, Windows and MacOS setups via [r-universe](https://bimsbbioinfo.r-universe.dev/builds) which you may require 
-R version >= 4.5.0:
-
-``` r
-install.packages('VoltRon', repos = c('https://bimsbbioinfo.r-universe.dev', 
-                                      'https://cloud.r-project.org'))
-```
-
 ## Dependencies
 
 ### VoltRonStore
 
-VoltRon incorporates `VoltRonStore` package to install dependencies necessary to run VoltRon objects on disk for large images and data matrices.
-The script below will install dependencies such `BPCells`, `ImageArray`, `HDF5DataFrame` etc.
+On-disk support of VoltRon objects for large images and data matrices, i.e. `saveVoltRon()` and `loadVoltRon()`, is provided by the `VoltRonStore` package, 
+which also installs the dependencies necessary to run VoltRon objects on disk.
+The script below will install `VoltRonStore` and dependencies such `BPCells`, `ImageArray`, `HDF5DataFrame` etc.
 
 ``` r
 if (!require("devtools", quietly = TRUE))
@@ -104,12 +102,31 @@ or from R-universe:
 
 ``` r
 install.packages('VoltRonStore', repos = c('https://bimsbbioinfo.r-universe.dev', 
-                                           'https://artur-man.r-universe.dev',
+                                           'https://bioc.r-universe.dev',
                                            'https://bnprks.r-universe.dev',
                                            'https://cloud.r-project.org'))
 ```
 
 See [https://bimsbbioinfo.r-universe.dev/builds](https://bimsbbioinfo.r-universe.dev/builds) for more information.
+
+### SimpleITK
+
+VoltRon incorporates the `SimpleITK` package to execute non-rigid alignment across assays. You can install `SimpleITK` using the light-weight `SimpleITK.foyer` package. 
+
+```r
+install.packages("SimpleITK.foyer",
+  repos = "https://simpleitk.r-universe.dev",
+  type = "source")
+```
+
+After installation, you can install a version that `SimpleElastix` was enabled. Beginning from version `2.5.7` all R binaries include Elastix. 
+
+```r
+library(SimpleITK.foyer)
+install_simpleitk(version = "2.5.7")
+```
+
+For more information, plase visit the [SimpleITK.foyer](https://simpleitk.r-universe.dev/SimpleITK.foyer) at R-universe or [SimpleITK](https://simpleitk.readthedocs.io/en/v2.5.7/about.html) website.
 
 ### RBioformats
 
@@ -132,29 +149,11 @@ install.packages('RCDT', repos = c('https://bimsbbioinfo.r-universe.dev',
                                    'https://cloud.r-project.org'))
 ```
 
-### SimpleITK
+## Staying up-to-date
 
-VoltRon incorporates the `SimpleITK` package to execute non-rigid alignment across assays. You can download MacOS-arm (.tgz) or Windows (.zip) binaries from 
-[https://github.com/BIMSBbioinfo/SimpleITKRInstaller/releases](https://github.com/BIMSBbioinfo/SimpleITKRInstaller/releases), and install as below:
+To ask questions please use VoltRon discussion forum on google groups.
 
-``` r
-install.packages("path/to/SimpleITK_2.5.3.tgz", repos = NULL, type = "binary")
-```
-
-You can also install SimpleITK from GitHub using the following command. Depending on the number of processors the user has, 
-you can modify the `MAKEJ=6` argument. We also need `SimpleElastix` module of `SimpleITK` to be installed, 
-hence we add `-DSimpleITK_USE_ELASTIX=ON` to the `ADDITIONAL_SITK_MODULES` argument.
-
-``` r
-if (!require("devtools", quietly = TRUE))
-    install.packages("devtools")
-devtools::install_github(
-  repo = "SimpleITK/SimpleITKRInstaller", 
-  configure.vars=c("MAKEJ=6", 
-                   "ADDITIONAL_SITK_MODULES=-DSimpleITK_USE_ELASTIX=ON"))
-```
-
-For more information, plase visit the [SimpleITK](https://simpleitk.readthedocs.io/en/v2.5.3/about.html) website.
+- https://groups.google.com/forum/#!forum/voltron_discussion
 
 ## Docker Hub
 

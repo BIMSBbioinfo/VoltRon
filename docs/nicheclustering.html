@@ -13,7 +13,7 @@
 
 <title>Niche Clustering</title>
 
-<script src="site_libs/header-attrs-2.30/header-attrs.js"></script>
+<script src="site_libs/header-attrs-2.33/header-attrs.js"></script>
 <script src="site_libs/jquery-3.6.0/jquery-3.6.0.min.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <link href="site_libs/bootstrap-3.3.5/css/flatly.min.css" rel="stylesheet" />
@@ -29,6 +29,7 @@
        h6 {font-size: 12px;}
        code {color: inherit; background-color: rgba(0, 0, 0, 0.04);}
        pre:not([class]) { background-color: white }</style>
+<link href="site_libs/jqueryui-1.13.2/jquery-ui.min.css" rel="stylesheet" />
 <script src="site_libs/jqueryui-1.13.2/jquery-ui.min.js"></script>
 <link href="site_libs/tocify-1.9.1/jquery.tocify.css" rel="stylesheet" />
 <script src="site_libs/tocify-1.9.1/jquery.tocify.js"></script>
@@ -317,7 +318,9 @@ div.tocify {
 <div class="navbar navbar-default  navbar-fixed-top" role="navigation">
   <div class="container">
     <div class="navbar-header">
-      <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-bs-toggle="collapse" data-target="#navbar" data-bs-target="#navbar">
+      <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-bs-toggle="collapse"
+              data-target="#navbar" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false"
+              aria-label="Toggle navigation">
         <span class="icon-bar"></span>
         <span class="icon-bar"></span>
         <span class="icon-bar"></span>
@@ -335,10 +338,10 @@ div.tocify {
      
     <span class="caret"></span>
   </a>
-  <ul class="dropdown-menu" role="menu">
+  <ul class="dropdown-menu">
     <li class="dropdown-submenu">
       <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">Spatial Data Integration</a>
-      <ul class="dropdown-menu" role="menu">
+      <ul class="dropdown-menu">
         <li>
           <a href="registration.html">Spatial Data Alignment</a>
         </li>
@@ -352,7 +355,7 @@ div.tocify {
     </li>
     <li class="dropdown-submenu">
       <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">Downstream Analysis</a>
-      <ul class="dropdown-menu" role="menu">
+      <ul class="dropdown-menu">
         <li>
           <a href="roianalysis.html">ROI Analysis</a>
         </li>
@@ -369,7 +372,7 @@ div.tocify {
     </li>
     <li class="dropdown-submenu">
       <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">Utilities</a>
-      <ul class="dropdown-menu" role="menu">
+      <ul class="dropdown-menu">
         <li>
           <a href="interactive.html">Interactive Utilities</a>
         </li>
@@ -399,7 +402,7 @@ div.tocify {
      
     <span class="caret"></span>
   </a>
-  <ul class="dropdown-menu" role="menu">
+  <ul class="dropdown-menu">
     <li>
       <a href="https://bioinformatics.mdc-berlin.de">Altuna Lab/BIMSB Bioinfo</a>
     </li>
@@ -416,7 +419,7 @@ div.tocify {
      
     <span class="caret"></span>
   </a>
-  <ul class="dropdown-menu" role="menu">
+  <ul class="dropdown-menu">
     <li>
       <a href="https://github.com/BIMSBbioinfo/VoltRon">VoltRon</a>
     </li>
@@ -679,11 +682,14 @@ type abundances across these niche clusters. You will need to have
 <pre class="r watch-out"><code># install packages if necessary
 if(!requireNamespace(&quot;ComplexHeatmap&quot;))
   BiocManager::install(&quot;ComplexHeatmap&quot;)
+if (!requireNamespace(&#39;viridisLite&#39;))
+  install.packages(&#39;viridisLite&#39;)
+library(ComplexHeatmap)
+library(viridisLite)
 
 # heatmap of niches
-library(ComplexHeatmap)
 vrHeatmapPlot(MBrain_Sec, features = vrFeatures(MBrain_Sec), group.by = &quot;niche_clusters&quot;, 
-              show_row_names = T, show_heatmap_legend = T)</code></pre>
+              show_row_names = T, show_heatmap_legend = T, col = viridis(100))</code></pre>
 <p><img width="90%" height="90%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/decon_heatmap_clusters.png" class="center"></p>
 <p><br></p>
 </div>
@@ -778,7 +784,8 @@ SRBlock &lt;- getClusters(SRBlock, nclus = 7, method = &quot;kmeans&quot;, label
 
 # visualize
 vrSpatialPlot(SRBlock, group.by = &quot;niche_clusters&quot;, alpha = 1, nrow = 2)
-vrHeatmapPlot(SRBlock, features = vrFeatures(SRBlock), group.by = &quot;niche_clusters&quot;)</code></pre>
+vrHeatmapPlot(SRBlock, features = vrFeatures(SRBlock), group.by = &quot;niche_clusters&quot;, 
+              col = viridis(100))</code></pre>
 <p><img width="80%" height="80%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/registration_DLPFC_nicheclusters.png" class="center">
 <img width="80%" height="80%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/registration_DLPFC_nicheheatmap.png" class="center"></p>
 <p><br></p>
@@ -888,10 +895,15 @@ abundantly.</p>
 <pre class="r watch-out"><code># install packages if necessary
 if(!requireNamespace(&quot;ComplexHeatmap&quot;))
   BiocManager::install(&quot;ComplexHeatmap&quot;)
+if (!requireNamespace(&#39;viridisLite&#39;))
+  install.packages(&#39;viridisLite&#39;)
+library(ComplexHeatmap)
+library(viridisLite)
 
 # heatmap of niches
 library(ComplexHeatmap)
-vrHeatmapPlot(Xen_data, features = vrFeatures(Xen_data), group.by = &quot;niche_clusters&quot;)</code></pre>
+vrHeatmapPlot(Xen_data, features = vrFeatures(Xen_data), group.by = &quot;niche_clusters&quot;, 
+              col = viridis(100))</code></pre>
 <p><img width="100%" height="100%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/decon_xenium_heatmapclusters.png" class="center">
 <br></p>
 </div>
@@ -946,7 +958,8 @@ for decreased memory consumption. We use the
 data matrices to be stored. We choose <strong>HDF5VoltRon</strong> as
 the format, indicating the feature profiles of these 1 million cells to
 be stored in a separate .h5 file in the <strong>output</strong>.</p>
-<pre class="r watch-out"><code>vr_openst &lt;- saveVoltRon(vr_openst, 
+<pre class="r watch-out"><code>library(VoltRonStore)
+vr_openst &lt;- saveVoltRon(vr_openst,
                          format = &quot;HDF5VoltRon&quot;, 
                          output = &quot;data/OnDisk/OpenST/mln3d/&quot;, 
                          replace = TRUE)</code></pre>
@@ -1025,11 +1038,15 @@ and Endothelial Venules.</p>
 <pre class="r watch-out"><code># install packages if necessary
 if(!requireNamespace(&quot;ComplexHeatmap&quot;))
   BiocManager::install(&quot;ComplexHeatmap&quot;)
+if (!requireNamespace(&#39;viridisLite&#39;))
+  install.packages(&#39;viridisLite&#39;)
+library(ComplexHeatmap)
+library(viridisLite)
 
 # heatmap of niches
 library(ComplexHeatmap)
 vrHeatmapPlot(vr_openst, features = vrFeatures(vr_openst), 
-              group.by = &quot;niche_clusters&quot;)</code></pre>
+              group.by = &quot;niche_clusters&quot;, col = viridis(100))</code></pre>
 <p><img width="80%" height="80%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/openst_heatmap_plot.png" class="center">
 <br></p>
 </div>

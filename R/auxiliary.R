@@ -59,6 +59,24 @@ fixVoltRon <- function(object) {
 }
 
 ####
+# Bioformats extensions for image pyramids ####
+####
+
+.PYRAMID_FORMATS <- c(
+  ".ome.tiff",    # OME-TIFF pyramidal TIFF variants (OME-TIFF and related) 
+  ".ome.tif",
+  ".ome.tf2",
+  ".ome.tf8",
+  ".ome.btf",
+  ".svs",         # Aperio SVS
+  ".afi",         # Aperio AFI
+  ".ndpi",        # Hamamatsu NDPI
+  ".ndpis",       # Hamamatsu NDPI variants
+  ".qptiff",      # CODEX ?
+  ".czi"          # Zeiss CZI
+)
+
+####
 # Matrix Operations ####
 ####
 
@@ -81,11 +99,7 @@ getRange <- function(data, ...) {
 }
 
 getColQuantiles <- function(data, desiredQuantile) {
-  if (inherits(data, "IterableMatrix")) {
-    return(BPCells::colQuantiles(data, probs = desiredQuantile))
-  } else {
-    return(apply(data, 2, function(x) stats::quantile(x, desiredQuantile)))
-  }
+  return(apply(data, 2, function(x) stats::quantile(x, desiredQuantile)))
 }
 
 
@@ -325,23 +339,6 @@ getBasilisk <- function() {
 
   py_env
 }
-
-####
-# Bioformats extensions for pyramids ####
-####
-
-.PYRAMID_FORMATS <- c(
-  ".ome.tiff",    # OME-TIFF pyramidal TIFF variants (OME-TIFF and related) 
-  ".ome.tif",
-  ".ome.tf2",
-  ".ome.tf8",
-  ".ome.btf",
-  ".svs",         # Aperio SVS
-  ".afi",         # Aperio AFI
-  ".ndpi",        # Hamamatsu NDPI
-  ".ndpis"        # Hamamatsu NDPI variants
-)
-
 
 ####
 # Other Auxiliary tools ####
