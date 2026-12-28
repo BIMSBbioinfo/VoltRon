@@ -13,7 +13,7 @@
 
 <title>ondisk</title>
 
-<script src="site_libs/header-attrs-2.32/header-attrs.js"></script>
+<script src="site_libs/header-attrs-2.33/header-attrs.js"></script>
 <script src="site_libs/jquery-3.6.0/jquery-3.6.0.min.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <link href="site_libs/bootstrap-3.3.5/css/flatly.min.css" rel="stylesheet" />
@@ -29,6 +29,7 @@
        h6 {font-size: 12px;}
        code {color: inherit; background-color: rgba(0, 0, 0, 0.04);}
        pre:not([class]) { background-color: white }</style>
+<link href="site_libs/jqueryui-1.13.2/jquery-ui.min.css" rel="stylesheet" />
 <script src="site_libs/jqueryui-1.13.2/jquery-ui.min.js"></script>
 <link href="site_libs/tocify-1.9.1/jquery.tocify.css" rel="stylesheet" />
 <script src="site_libs/tocify-1.9.1/jquery.tocify.js"></script>
@@ -317,7 +318,9 @@ div.tocify {
 <div class="navbar navbar-default  navbar-fixed-top" role="navigation">
   <div class="container">
     <div class="navbar-header">
-      <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-bs-toggle="collapse" data-target="#navbar" data-bs-target="#navbar">
+      <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-bs-toggle="collapse"
+              data-target="#navbar" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false"
+              aria-label="Toggle navigation">
         <span class="icon-bar"></span>
         <span class="icon-bar"></span>
         <span class="icon-bar"></span>
@@ -335,10 +338,10 @@ div.tocify {
      
     <span class="caret"></span>
   </a>
-  <ul class="dropdown-menu" role="menu">
+  <ul class="dropdown-menu">
     <li class="dropdown-submenu">
       <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">Spatial Data Integration</a>
-      <ul class="dropdown-menu" role="menu">
+      <ul class="dropdown-menu">
         <li>
           <a href="registration.html">Spatial Data Alignment</a>
         </li>
@@ -352,7 +355,7 @@ div.tocify {
     </li>
     <li class="dropdown-submenu">
       <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">Downstream Analysis</a>
-      <ul class="dropdown-menu" role="menu">
+      <ul class="dropdown-menu">
         <li>
           <a href="roianalysis.html">ROI Analysis</a>
         </li>
@@ -369,7 +372,7 @@ div.tocify {
     </li>
     <li class="dropdown-submenu">
       <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">Utilities</a>
-      <ul class="dropdown-menu" role="menu">
+      <ul class="dropdown-menu">
         <li>
           <a href="interactive.html">Interactive Utilities</a>
         </li>
@@ -399,7 +402,7 @@ div.tocify {
      
     <span class="caret"></span>
   </a>
-  <ul class="dropdown-menu" role="menu">
+  <ul class="dropdown-menu">
     <li>
       <a href="https://bioinformatics.mdc-berlin.de">Altuna Lab/BIMSB Bioinfo</a>
     </li>
@@ -416,7 +419,7 @@ div.tocify {
      
     <span class="caret"></span>
   </a>
-  <ul class="dropdown-menu" role="menu">
+  <ul class="dropdown-menu">
     <li>
       <a href="https://github.com/BIMSBbioinfo/VoltRon">VoltRon</a>
     </li>
@@ -464,25 +467,86 @@ body {
 of cells and transcripts as well as large high-resolution images.
 Existing software packages mostly use default in-memory storage
 (provided by built-in R objects) for both feature vs observations
-matrices and biological images of spatial omics datasets, however this
-approach both slow and inefficient. A common alternative is to use novel
-disk-backed data objects in R that allow data to sit in the disk, while
-efficiently stream data to memory for processing and analysis.</p>
-<p>We use <strong>BPCells</strong> and <strong>ImageArray</strong>
-packages to store large feature matrices and images to accelerate
-operations. Here <strong>BPCells</strong> allows users access and
-operate on large feature matrices or clustering/spatial analysis, while
-<strong>ImageArray</strong> provides <a
-href="https://en.wikipedia.org/wiki/Pyramid_(image_processing)">image
-pyramids</a> to allow fast access to large microscopy images.</p>
-<p>You can download these packages using our bundle package <a
+matrices and biological images of spatial omics datasets; however, this
+approach is both slow and inefficient. A common alternative is to use
+novel disk-backed data objects in R that allow data to sit on disk,
+while efficiently streaming data to memory for processing and
+analysis.</p>
+<p>On-disk support is provided by the <a
 href="https://github.com/BIMSBbioinfo/VoltRonStore">VoltRonStore</a>
-from GitHub using <strong>devtools</strong>. Installing VoltRonStore
-will install all dependencies of VoltRon that facilitates on-disk
-support.</p>
-<pre class="r watch-out"><code>devtools::install_github(&quot;BIMSBbioinfo/VoltRonStore&quot;)
-library(BPCells)
-library(ImageArray)</code></pre>
+package, which builds on VoltRon. VoltRonStore provides
+<strong>saveVoltRon</strong> and <strong>loadVoltRon</strong> to write a
+VoltRon object to disk and to open it again, respectively.</p>
+<p>VoltRonStore uses <a
+href="https://github.com/bnprks/BPCells">BPCells</a> or <a
+href="https://bioconductor.org/packages/release/bioc/html/DelayedArray.html">DelayedArray</a>
+to store and operate on large feature matrices, e.g. for normalization,
+clustering and spatial analysis, while <a
+href="https://bioconductor.org/packages/3.24/bioc/html/ImageArray.html">ImageArray</a>
+provides access to large microscopy images represented as <a
+href="https://en.wikipedia.org/wiki/Pyramid_(image_processing)">image
+pyramids</a>.</p>
+<pre class="r watch-out"><code>install.packages(&#39;VoltRonStore&#39;, repos = c(&#39;https://bimsbbioinfo.r-universe.dev&#39;,
+                                           &#39;https://bioc.r-universe.dev&#39;,
+                                           &#39;https://bnprks.r-universe.dev&#39;,
+                                           &#39;https://cloud.r-project.org&#39;))</code></pre>
+<p><br></p>
+</div>
+<div id="formats" class="section level1">
+<h1>Data Formats (HDF5 and Zarr)</h1>
+<p>VoltRonStore can store a VoltRon object in one of two on-disk data
+formats, <strong>HDF5VoltRon</strong> and <strong>ZarrVoltRon</strong>,
+defined by the <strong>format</strong> argument. Large matrices, images
+and metadata columns are written to an HDF5 or Zarr file.</p>
+<p>Feature matrices (features x spatial points) are stored and processed
+by one of two <strong>engines</strong>, set by the
+<strong>feature.vs.obs.engine</strong> argument:</p>
+<ul>
+<li><strong>BPCells</strong> (default): matrices are
+<strong>IterableMatrix</strong> objects, which are streamed from disk
+for normalization, PCA and other operations.</li>
+<li><strong>DelayedArray</strong>: matrices are
+<strong>DelayedArray</strong> objects (sparse by default, see
+<strong>as.sparse</strong>), which are processed with the
+<strong>scrapper</strong> package.</li>
+</ul>
+<p>The <strong>HDF5VoltRon</strong> format works with both engines out
+of the box once VoltRonStore is installed.</p>
+<pre class="r watch-out"><code>library(VoltRon)
+library(VoltRonStore)
+
+# BPCells engine (default)
+hddata &lt;- saveVoltRon(hddata, format = &quot;HDF5VoltRon&quot;, output = &quot;data/VisiumHD&quot;)
+
+# DelayedArray engine
+hddata &lt;- saveVoltRon(hddata, format = &quot;HDF5VoltRon&quot;, output = &quot;data/VisiumHD_da&quot;,
+                      feature.vs.obs.engine = &quot;DelayedArray&quot;)</code></pre>
+<p>The <strong>ZarrVoltRon</strong> format works with both engines as
+well, but each engine relies on a different, optional companion package.
+To store feature matrices as BPCells matrices in a Zarr store, install
+<a
+href="https://bimsbbioinfo.r-universe.dev/BPCellsZarr">BPCellsZarr</a>,
+which writes BPCells matrices to Zarr.</p>
+<pre class="r watch-out"><code>install.packages(&quot;BPCellsZarr&quot;, 
+                 repos = c(&quot;https://bimsbbioinfo.r-universe.dev&quot;, 
+                           getOption(&quot;repos&quot;)))
+
+hddata &lt;- saveVoltRon(hddata, format = &quot;ZarrVoltRon&quot;, output = &quot;data/VisiumHD_zarr&quot;,
+                      feature.vs.obs.engine = &quot;BPCells&quot;)</code></pre>
+<p>Storing feature matrices as DelayedArray objects in a Zarr store
+requires no additional package for saving and loading. However, we
+recommend installing <a
+href="https://bimsbbioinfo.r-universe.dev/beachmat.zarr">beachmat.zarr</a>,
+which allows <a
+href="https://bioconductor.org/packages/release/bioc/html/scrapper.html">scrapper</a>
+to read Zarr-backed matrices directly, speeding up normalization,
+feature selection and PCA.</p>
+<pre class="r watch-out"><code>install.packages(&quot;beachmat.zarr&quot;, 
+                 repos = c(&quot;https://bimsbbioinfo.r-universe.dev&quot;, 
+                           getOption(&quot;repos&quot;)))
+
+hddata &lt;- saveVoltRon(hddata, format = &quot;ZarrVoltRon&quot;, output = &quot;data/VisiumHD_zarr_da&quot;,
+                      feature.vs.obs.engine = &quot;DelayedArray&quot;)</code></pre>
 <p><br></p>
 </div>
 <div id="spot-level-analysis-visiumhd" class="section level1">
@@ -495,12 +559,13 @@ by the VisiumHD readouts.</p>
 if(!requireNamespace(&quot;rhdf5&quot;))
   BiocManager::install(&quot;rhdf5&quot;)</code></pre>
 <p>We use the <strong>importVisiumHD</strong> function to start
-analyzing the data. The data has 393401 spots which we will use
+analyzing the data. The data has 393401 spots, for which we will use
 disk-backed methods to efficiently manipulate, analyze and visualize
-these spots.</p>
-<p>The VisiumHD readouts provide multiple bin sizes which are aggregated
-versions of the original 2<span class="math inline">\(\mu\)</span>m
-<span class="math inline">\(x\)</span> 2<span
+them.</p>
+<p>The VisiumHD readouts provide multiple bin sizes, which are
+aggregated versions of the original 2<span
+class="math inline">\(\mu\)</span>m <span
+class="math inline">\(x\)</span> 2<span
 class="math inline">\(\mu\)</span>m capture spots. The default bin sizes
 are <strong>(i)</strong> 2<span class="math inline">\(\mu\)</span>m
 <span class="math inline">\(x\)</span> 2<span
@@ -511,30 +576,35 @@ class="math inline">\(\mu\)</span>m and <strong>(iii)</strong> 16<span
 class="math inline">\(\mu\)</span>m <span
 class="math inline">\(x\)</span> 16<span
 class="math inline">\(\mu\)</span>m.</p>
-<pre class="r watch-out"><code>hddata &lt;- importVisiumHD(dir.path = &quot;VisiumHD/outs/&quot;, 
+<pre class="r watch-out"><code>library(VoltRon)
+hddata &lt;- importVisiumHD(dir.path = &quot;VisiumHD/outs/&quot;, 
                          bin.size = &quot;8&quot;, 
                          resolution_level = &quot;hires&quot;)</code></pre>
 <p><br></p>
 <div id="on-disk-voltron-objects" class="section level2">
 <h2>On-Disk VoltRon Objects</h2>
-<p>We can now save the VoltRon object to disk, large matrices and images
-will be written to either <strong>hdf5</strong> or <strong>zarr</strong>
-files depending on the <strong>format</strong> argument, and the rest of
-the R object would be written to an <code>.rds</code> file, both under
-the designated <strong>output</strong>.</p>
-<pre class="r watch-out"><code>hddata &lt;- saveVoltRon(hddata, format = &quot;HDF5VoltRon&quot;, output = &quot;data/VisiumHD&quot;)</code></pre>
-<p>If you want you can load the VoltRon object from the same path as you
-have saved.</p>
+<p>We can now save the VoltRon object to disk using
+<strong>saveVoltRon</strong>. We will write the large matrix and images
+to<strong>hdf5</strong>, and the rest of the R object will be written to
+an <code>.rds</code> file, both under the designated
+<strong>output</strong> which is <code>data/VisiumHD</code>.</p>
+<pre class="r watch-out"><code>library(VoltRonStore)
+hddata &lt;- saveVoltRon(hddata, format = &quot;HDF5VoltRon&quot;, output = &quot;data/VisiumHD&quot;)</code></pre>
+<p><strong>saveVoltRon</strong> returns the disk-backed VoltRon object,
+so make sure you assign it back as above. If you want, you can load the
+VoltRon object from the path it was saved to using
+<strong>loadVoltRon</strong>.</p>
 <pre class="r watch-out"><code>hddata &lt;- loadVoltRon(&quot;data/VisiumHD/&quot;)</code></pre>
 <p><br></p>
 </div>
 <div id="analysis-and-visualization" class="section level2">
 <h2>Analysis and Visualization</h2>
-<p>The <strong>BPCells</strong> package provides fast methods to achieve
-operations common to single cell analysis such as filtering,
-normalization and dimensionality reduction. Here we have an example of
-single-cell like clustering of VisiumHD bins which is efficiently
-clustered.</p>
+<p>The on-disk methods of VoltRonStore, here built on
+<strong>BPCells</strong> by default, provide fast operations common to
+single cell analysis, such as filtering, normalization and
+dimensionality reduction. The analysis functions are the same as for
+in-memory VoltRon objects. Here we have an example of single-cell like
+clustering of VisiumHD bins, which are efficiently clustered.</p>
 <pre class="r watch-out"><code>spatialpoints &lt;- vrSpatialPoints(hddata)[as.vector(Metadata(hddata)$Count &gt; 10)]
 hddata &lt;- subset(hddata, spatialpoints = spatialpoints)
 hddata &lt;- normalizeData(hddata, sizefactor = 10000)
@@ -562,10 +632,10 @@ vrSpatialFeaturePlot(hddata, features = &quot;Nrgn&quot;)</code></pre>
 </div>
 <div id="cell-level-analysis-xenium" class="section level1">
 <h1>Cell-level Analysis (Xenium)</h1>
-<p>To demonstrate that VoltRon facilitates large data analysis on single
-cell level, we use an atlas level dataset generated by the Xenium in
-situ platform, specifically a spatially captured one day old mouse pup
-data generated using the <a
+<p>To demonstrate that VoltRon facilitates large data analysis at the
+single-cell level, we use an atlas-level dataset generated by the Xenium
+in situ platform, specifically spatially captured data of a one-day-old
+mouse pup generated using the <a
 href="https://www.10xgenomics.com/support/software/xenium-panel-designer/latest/tutorials/pre-designed-xenium-v1">Mouse
 Tissue Atlassing panel</a> (379 genes). The mouse data includes around
 1.3 million cells which we store on disk to efficiently manipulate,
@@ -573,7 +643,7 @@ analyze and visualize.</p>
 <p>See <a
 href="https://www.10xgenomics.com/datasets/mouse-pup-preview-data-xenium-mouse-tissue-atlassing-panel-1-standard">Whole
 Mouse Pup Preview</a> to learn more than the panel and the readout.</p>
-<pre class="r watch-out"><code># dependencies
+<pre class="r watch-out"><code>library(VoltRon)
 if(!requireNamespace(&quot;RBioFormats&quot;))
   BiocManager::install(&quot;RBioFormats&quot;)
 if(!requireNamespace(&quot;arrow&quot;))
@@ -589,15 +659,14 @@ Xen_R1 &lt;- importXenium(&quot;Xenium_pup/outs/&quot;,
 <p><br></p>
 <div id="on-disk-voltron-objects-1" class="section level2">
 <h2>On-Disk VoltRon Objects</h2>
-<p>We can now save the VoltRon object to disk, large matrices and images
-will be written to either <strong>hdf5</strong> or <strong>zarr</strong>
-files depending on the <strong>format</strong> argument, and the rest of
-the R object would be written to an <code>.rds</code> file, both under
-the designated <strong>output</strong>.</p>
-<pre class="r watch-out"><code>Xen_R1 &lt;- saveVoltRon(Xen_R1, format = &quot;HDF5VoltRon&quot;, 
+<p>We can save the VoltRon object to disk with
+<strong>saveVoltRon</strong> from VoltRonStore as before (see <a
+href="#formats">Data Formats</a> above for HDF5 and Zarr options).</p>
+<pre class="r watch-out"><code>library(VoltRonStore)
+Xen_R1 &lt;- saveVoltRon(Xen_R1, format = &quot;HDF5VoltRon&quot;,
                       output = &quot;data/Xenium_pups&quot;, replace = TRUE)</code></pre>
-<p>If you want you can load the VoltRon object from the same path as you
-have saved.</p>
+<p>You can later load the VoltRon object from the path it was saved
+to.</p>
 <pre class="r watch-out"><code>Xen_R1 &lt;- loadVoltRon(&quot;data/Xenium_pups/&quot;)</code></pre>
 <p><br></p>
 </div>
@@ -653,14 +722,13 @@ g1 | g2</code></pre>
 <p>The image registration workflow in the <a
 href="registration.html">Spatial Data Alignment</a> tutorial can also be
 conducted using disk-backed methods of the VoltRon package.</p>
-<pre class="r watch-out"><code># dependencies
+<pre class="r watch-out"><code>library(VoltRon)
 if(!requireNamespace(&quot;RBioFormats&quot;))
   BiocManager::install(&quot;RBioFormats&quot;)
 if(!requireNamespace(&quot;arrow&quot;))
   install.packages(&quot;arrow&quot;)
 if(!requireNamespace(&quot;rhdf5&quot;))
   BiocManager::install(&quot;rhdf5&quot;)
-library(VoltRon)
 
 # import Xenium data
 Xen_R1 &lt;- importXenium(&quot;Xenium_R1/outs&quot;, sample_name = &quot;XeniumR1&quot;, resolution_level = 3)
@@ -670,19 +738,21 @@ Xen_R1_image &lt;- importImageData(&quot;Xenium_FFPE_Human_Breast_Cancer_Rep1_he
                                 sample_name = &quot;XeniumR1image&quot;,
                                 spatial = &quot;H&amp;E&quot;)</code></pre>
 <p><br></p>
-<p>We can save both Xenium and H&amp;E (image) datasets to disk before
-using the mini Shiny app for registration</p>
-<pre class="r watch-out"><code>Xen_R1_disk &lt;- saveVoltRon(Xen_R1, 
+<p>We can save both Xenium and H&amp;E (image) datasets to disk using
+<strong>saveVoltRon</strong> before using the mini Shiny app for
+registration</p>
+<pre class="r watch-out"><code>library(VoltRonStore)
+Xen_R1_disk &lt;- saveVoltRon(Xen_R1, 
                            format = &quot;HDF5VoltRon&quot;, 
                            output = &quot;data/Xen_R1_h5&quot;, replace = TRUE)
 Xen_R1_image_disk &lt;- saveVoltRon(Xen_R1_image,
                                  format = &quot;HDF5VoltRon&quot;, 
                                  output = &quot;data/Xen_R1_image_h5&quot;, replace = TRUE)</code></pre>
 <p><br></p>
-<p>These disk-based datasets can then be loaded from the disk
-easily.</p>
-<pre class="r watch-out"><code>Xen_R1_disk &lt;- loadVoltRon(&quot;../data/OnDisk/Xen_R1_h5/&quot;)
-Xen_R1_image_disk &lt;- loadVoltRon(&quot;../data/OnDisk/Xen_R1_image_h5/&quot;)</code></pre>
+<p>These disk-based datasets can then be loaded from the disk easily
+using <strong>loadVoltRon</strong>.</p>
+<pre class="r watch-out"><code>Xen_R1_disk &lt;- loadVoltRon(&quot;data/Xen_R1_h5/&quot;)
+Xen_R1_image_disk &lt;- loadVoltRon(&quot;data/Xen_R1_image_h5/&quot;)</code></pre>
 <p><br></p>
 <p>VoltRon stores large images as pyramids to increase interactive
 visualization efficiency. This storage strategy allows shiny apps to
