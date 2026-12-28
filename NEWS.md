@@ -10,7 +10,6 @@
     Cardinal `MSImagingExperiment` objects as pixel-based `tile` assays (#319).
 -   Added `getEmbeddingImage` (experimental) to add a color-coded embedding, e.g. the first three principal 
     components as RGB, to the image of a `tile` assay (#319).
--   `vrData` can now return `features` of `tile` assays (#319).
 
 # VoltRon 0.4.0
 
