@@ -915,9 +915,11 @@ Two points to keep in mind that **LDDMM only moves points.** Coordinates of cell
 
 <br>
 
-# MSI vs Visium
+# MSI vs Visium **(Experimental)**
 
-In this use case, we will align the **mass spectrometry imaging (MSI)** and **Visium** readouts of a single tissue section. The data comes from **Spatial Multimodal Analysis (SMA)**, where a section is first measured with MALDI-MSI and then with Visium ([Vicari et al., Nature Biotechnology, 2024](https://pmc.ncbi.nlm.nih.gov/articles/PMC11251988/)). We use the section **V11L12-109_A1**, a coronal section of the striatum of a 6-OHDA mouse model, where MSI is performed with the FMP-10 matrix for the detection of dopamine. The readouts of all sections can be downloaded from [Mendeley Data](https://doi.org/10.17632/w7nw4km7xd.1) (`sma.zip`), which has the Space Ranger output of Visium (`_RNA/outs`) and a table of peak-picked MSI intensities (`_MSI/*_smamsi.csv`) for each section.
+**NOTE: Metabolomics analysis and registration are still under development and experimental.**
+
+In this use case, we will align the **MALDI-MSI** and **Visium** readouts of a single tissue section. The data comes from **Spatial Multimodal Analysis (SMA)**, where a section is first measured with MALDI-MSI and then with Visium ([Vicari et al., Nature Biotechnology, 2024](https://pmc.ncbi.nlm.nih.gov/articles/PMC11251988/)). We use the section **V11L12-109_A1**, a coronal section of the striatum of a 6-OHDA mouse model, where MSI is performed with the FMP-10 matrix for the detection of dopamine. The readouts of all sections can be downloaded from [Mendeley Data](https://doi.org/10.17632/w7nw4km7xd.1) (`sma.zip`), which has the Space Ranger output of Visium (`_RNA/outs`) and a table of peak-picked MSI intensities (`_MSI/*_smamsi.csv`) for each section.
 
 Both readouts are acquired from the same section, hence the alignment mostly resolves the different orientations and scales of the two modalities. MSI has no microscopy image, so we use a representative image of the MSI data, the first three principal components displayed as red, green and blue, see the [Pixel Analysis](pixelanalysis.html#representative-image) tutorial.
 
@@ -927,15 +929,14 @@ We first import the Visium data with **importVisium**.
 
 ```{r eval = FALSE, class.source="watch-out"}
 library(VoltRon)
-sma_dir <- "../../data/sma/V11L12-109/V11L12-109_A1/output_data/"
-visium_data <- importVisium(file.path(sma_dir, "V11L12-109_A1_RNA/outs/"), sample_name = "VisiumA1")
+visium_data <- importVisium("V11L12-109_A1_RNA/outs/", sample_name = "VisiumA1")
 ```
 
 The MSI table has a row for each pixel, with its x and y coordinates (starting from zero) followed by the intensities of m/z values. We convert this table into a [Cardinal](https://bioconductor.org/packages/Cardinal/) object, where coordinates start from one. We remove m/z values that are zero in all pixels, since PCA cannot use them. The intensities of this table are already normalized by the root mean square (RMS) of each pixel in SCiLS Lab (see the [scripts](https://github.com/marcovito/sma) of the study), hence we do not normalize them again in Cardinal.
 
 ```{r eval = FALSE, class.source="watch-out"}
 library(Cardinal)
-msi <- readMSIData("../../data/sma/V11L12-109/V11L12-109_A1/sma_cardinal/V11L12-109_A1.imzML")
+msi <- readMSIData("V11L12-109_A1.imzML")
 msi <- peakProcess(msi, SNR = 3, tolerance = 20, units = "ppm")
 msi_data <- importCardinal(msi, pixel.size = 50)
 msi_data <- flipCoordinates(msi_data)

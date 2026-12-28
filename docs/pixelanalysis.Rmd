@@ -269,7 +269,9 @@ vrSpatialPlot(Xen_R1_image_subset, group.by = "Cluster_kmeans", alpha = 0.5)
 
 </br>
 
-# Mass Spectrometry Imaging
+# Metabolomics Mass Spectrometry **(Experimental)**
+
+**NOTE: Metabolomics analysis and registration are still under development and experimental.**
 
 Mass spectrometry imaging (MSI) technologies, such as MALDI and DESI, acquire a mass spectrum at each pixel of a regular grid, which makes MSI datasets (e.g. metabolomics or lipidomics) pixel-based as well. Here, we analyze an MSI dataset imported as a VoltRon object (`msi_data`) with the **importCardinal** function, see the [Importing Spatial Data](importingdata.html) tutorial. In this object, each pixel is a spatial point (tile) and each m/z value is a feature.
 
@@ -294,7 +296,7 @@ Intensities are imported as they are, so we normalize them in Cardinal before th
 msi <- process(normalize(msi, method = "tic"))
 ```
 
-The **pixel.size** parameter is the size of a pixel in microns (e.g. from the imzML file or the instrument settings), which is used to scale the coordinates of pixels and the size of tiles. Otherwise, coordinates are in pixel units.
+The **pixel.size** parameter is the size of a pixel in microns (e.g. from the imzML file or the instrument settings), which is used to scale the coordinates of pixels and the size of tiles. If it is not set, coordinates are in pixel units.
 
 ```{r eval = FALSE, class.source="watch-out"}
 library(VoltRon)

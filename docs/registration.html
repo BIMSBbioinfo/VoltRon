@@ -13,7 +13,7 @@
 
 <title>Image Registration</title>
 
-<script src="site_libs/header-attrs-2.32/header-attrs.js"></script>
+<script src="site_libs/header-attrs-2.33/header-attrs.js"></script>
 <script src="site_libs/jquery-3.6.0/jquery-3.6.0.min.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <link href="site_libs/bootstrap-3.3.5/css/flatly.min.css" rel="stylesheet" />
@@ -29,6 +29,7 @@
        h6 {font-size: 12px;}
        code {color: inherit; background-color: rgba(0, 0, 0, 0.04);}
        pre:not([class]) { background-color: white }</style>
+<link href="site_libs/jqueryui-1.13.2/jquery-ui.min.css" rel="stylesheet" />
 <script src="site_libs/jqueryui-1.13.2/jquery-ui.min.js"></script>
 <link href="site_libs/tocify-1.9.1/jquery.tocify.css" rel="stylesheet" />
 <script src="site_libs/tocify-1.9.1/jquery.tocify.js"></script>
@@ -321,7 +322,9 @@ div.tocify {
 <div class="navbar navbar-default  navbar-fixed-top" role="navigation">
   <div class="container">
     <div class="navbar-header">
-      <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-bs-toggle="collapse" data-target="#navbar" data-bs-target="#navbar">
+      <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-bs-toggle="collapse"
+              data-target="#navbar" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false"
+              aria-label="Toggle navigation">
         <span class="icon-bar"></span>
         <span class="icon-bar"></span>
         <span class="icon-bar"></span>
@@ -339,10 +342,10 @@ div.tocify {
      
     <span class="caret"></span>
   </a>
-  <ul class="dropdown-menu" role="menu">
+  <ul class="dropdown-menu">
     <li class="dropdown-submenu">
       <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">Spatial Data Integration</a>
-      <ul class="dropdown-menu" role="menu">
+      <ul class="dropdown-menu">
         <li>
           <a href="registration.html">Spatial Data Alignment</a>
         </li>
@@ -356,7 +359,7 @@ div.tocify {
     </li>
     <li class="dropdown-submenu">
       <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">Downstream Analysis</a>
-      <ul class="dropdown-menu" role="menu">
+      <ul class="dropdown-menu">
         <li>
           <a href="roianalysis.html">ROI Analysis</a>
         </li>
@@ -373,7 +376,7 @@ div.tocify {
     </li>
     <li class="dropdown-submenu">
       <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">Utilities</a>
-      <ul class="dropdown-menu" role="menu">
+      <ul class="dropdown-menu">
         <li>
           <a href="interactive.html">Interactive Utilities</a>
         </li>
@@ -403,7 +406,7 @@ div.tocify {
      
     <span class="caret"></span>
   </a>
-  <ul class="dropdown-menu" role="menu">
+  <ul class="dropdown-menu">
     <li>
       <a href="https://bioinformatics.mdc-berlin.de">Altuna Lab/BIMSB Bioinfo</a>
     </li>
@@ -420,7 +423,7 @@ div.tocify {
      
     <span class="caret"></span>
   </a>
-  <ul class="dropdown-menu" role="menu">
+  <ul class="dropdown-menu">
     <li>
       <a href="https://github.com/BIMSBbioinfo/VoltRon">VoltRon</a>
     </li>
@@ -1331,13 +1334,14 @@ image, the image would be warped with the coarse alignment only.</p>
 <p><br></p>
 </div>
 </div>
-<div id="msi-vs-visium" class="section level1">
-<h1>MSI vs Visium</h1>
-<p>In this use case, we will align the <strong>mass spectrometry imaging
-(MSI)</strong> and <strong>Visium</strong> readouts of a single tissue
-section. The data comes from <strong>Spatial Multimodal Analysis
-(SMA)</strong>, where a section is first measured with MALDI-MSI and
-then with Visium (<a
+<div id="msi-vs-visium-experimental" class="section level1">
+<h1>MSI vs Visium <strong>(Experimental)</strong></h1>
+<p><strong>NOTE: Metabolomics analysis and registration are still under
+development and experimental.</strong></p>
+<p>In this use case, we will align the <strong>MALDI-MSI</strong> and
+<strong>Visium</strong> readouts of a single tissue section. The data
+comes from <strong>Spatial Multimodal Analysis (SMA)</strong>, where a
+section is first measured with MALDI-MSI and then with Visium (<a
 href="https://pmc.ncbi.nlm.nih.gov/articles/PMC11251988/">Vicari et al.,
 Nature Biotechnology, 2024</a>). We use the section
 <strong>V11L12-109_A1</strong>, a coronal section of the striatum of a
@@ -1359,29 +1363,35 @@ tutorial.</p>
 <p>We first import the Visium data with
 <strong>importVisium</strong>.</p>
 <pre class="r watch-out"><code>library(VoltRon)
-sma_dir &lt;- &quot;../../data/sma/V11L12-109/V11L12-109_A1/output_data/&quot;
-visium_data &lt;- importVisium(file.path(sma_dir, &quot;V11L12-109_A1_RNA/outs/&quot;), sample_name = &quot;VisiumA1&quot;)</code></pre>
+visium_data &lt;- importVisium(&quot;V11L12-109_A1_RNA/outs/&quot;, sample_name = &quot;VisiumA1&quot;)</code></pre>
 <p>The MSI table has a row for each pixel, with its x and y coordinates
 (starting from zero) followed by the intensities of m/z values. We
 convert this table into a <a
 href="https://bioconductor.org/packages/Cardinal/">Cardinal</a> object,
 where coordinates start from one. We remove m/z values that are zero in
-all pixels, since PCA cannot use them. We normalize the intensities in
-Cardinal, with the total ion current (TIC) of each pixel, before
-importing them into VoltRon.</p>
+all pixels, since PCA cannot use them. The intensities of this table are
+already normalized by the root mean square (RMS) of each pixel in SCiLS
+Lab (see the <a href="https://github.com/marcovito/sma">scripts</a> of
+the study), hence we do not normalize them again in Cardinal.</p>
 <pre class="r watch-out"><code>library(Cardinal)
-msi &lt;- readMSIData(&quot;../../data/sma/V11L12-109/V11L12-109_A1/sma_cardinal/V11L12-109_A1.imzML&quot;)
+msi &lt;- readMSIData(&quot;V11L12-109_A1.imzML&quot;)
 msi &lt;- peakProcess(msi, SNR = 3, tolerance = 20, units = &quot;ppm&quot;)
-msi &lt;- process(normalize(msi, method = &quot;tic&quot;))
 msi_data &lt;- importCardinal(msi, pixel.size = 50)
 msi_data &lt;- flipCoordinates(msi_data)</code></pre>
 <p>The pixel size of MSI in this study is 100 <span
 class="math inline">\(\mu\)</span>m (see the Methods of the paper),
 which is not stored in the table. We import the MSI data with
-<strong>importCardinal</strong> and set the pixel size explicitly. We
-then reduce the dimensionality of pixels with PCA and generate the
-representative image with <strong>getEmbeddingImage</strong>.</p>
+<strong>importCardinal</strong> and set the pixel size explicitly. The
+MSI grid is a rectangle, hence it also includes pixels outside of the
+tissue which have no intensity (a <strong>Count</strong> of zero). We
+remove them, so that they do not dominate the principal components.
+Other pixels outside of the tissue may still have a signal, which the
+study removed with thresholds on the principal components that were
+selected by visual inspection. We then reduce the dimensionality of
+pixels with PCA and generate the representative image with
+<strong>getEmbeddingImage</strong>.</p>
 <pre class="r watch-out"><code>msi_data &lt;- importCardinal(msi, pixel.size = 100, sample_name = &quot;MSIA1&quot;)
+msi_data &lt;- subset(msi_data, Count &gt; 0)
 msi_data &lt;- getPCA(msi_data, dims = 10)
 msi_data &lt;- getEmbeddingImage(msi_data, embedding = &quot;pca&quot;, dims = 1:3)</code></pre>
 <p>Before moving on to image alignment, we can inspect both images with
@@ -1434,10 +1444,14 @@ VRBlock
 vrSpatialNames(VRBlock, assay = &quot;all&quot;)</code></pre>
 <p>To check the alignment, we can plot the total counts of Visium spots
 and the total intensity of MSI pixels. Both show the tissue, and they
-should overlap when the datasets are aligned.</p>
+should overlap when the datasets are aligned. After the registration,
+MSI pixels are rotated and stretched, hence they are no longer on a
+regular grid and cannot be drawn as a raster (which exhausts the
+memory). We set <strong>n.tile</strong> to draw them as binned tiles
+instead.</p>
 <pre class="r watch-out"><code>library(patchwork)
 g1 &lt;- vrSpatialFeaturePlot(VRBlock, assay = &quot;Visium&quot;, features = &quot;Count&quot;, crop = FALSE)
-g2 &lt;- vrSpatialFeaturePlot(VRBlock, assay = &quot;MSI&quot;, features = &quot;Count&quot;, crop = FALSE)
+g2 &lt;- vrSpatialFeaturePlot(VRBlock, assay = &quot;MSI&quot;, features = &quot;Count&quot;, crop = FALSE, n.tile = 100)
 g1 | g2</code></pre>
 <p><br></p>
 </div>
