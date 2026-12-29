@@ -1398,6 +1398,7 @@ msi_data &lt;- getEmbeddingImage(msi_data, embedding = &quot;pca&quot;, dims = 1
 the <strong>vrImages</strong> function.</p>
 <pre class="r watch-out"><code>vrImages(visium_data)
 vrImages(msi_data)</code></pre>
+<p><img width="92%" height="92%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/registration_MSIimage.png" class="center"></p>
 <p><br></p>
 </div>
 <div id="image-alignment" class="section level3">
@@ -1408,29 +1409,7 @@ in the list matters: with two objects, <strong>the first one is the
 reference</strong>. Hence the MSI data (query) is aligned onto the
 Visium data (reference).</p>
 <pre class="r watch-out"><code>msi_reg &lt;- registerSpatialData(object_list = list(visium_data, msi_data))</code></pre>
-<p>In the app, we need to take care of the following:</p>
-<ul>
-<li>The tissue is <strong>portrait in the MSI image but landscape in the
-Visium image</strong>, hence the query image needs to be rotated (90 or
-270 degrees, and flipped if needed) with the image manipulation tools
-above the image, so that both images are in the same orientation.</li>
-<li>The H&amp;E and the representative MSI image are <strong>different
-modalities</strong>, so the automated alignment may not find enough
-matching keypoints. In that case, use the manual alignment and select
-landmarks such as the outline of the section and the ventricles.</li>
-<li>The <strong>Scale Parameter</strong> of an image can be lowered to
-accelerate the alignment of large images. The MSI image here has 5200 x
-6900 pixels.</li>
-</ul>
-<p>You can save the parameters (or the selected keypoints) and reproduce
-the alignment without using the app.</p>
-<pre class="r watch-out"><code>mapping_parameters &lt;- msi_reg$mapping_parameters
-msi_reg &lt;- registerSpatialData(object_list = list(visium_data, msi_data),
-                               mapping_parameters = mapping_parameters,
-                               interactive = FALSE)</code></pre>
-<p>The accuracy metrics of the alignment are also returned.</p>
-<pre class="r watch-out"><code>msi_reg$accuracy_metrics$metrics</code></pre>
-<p><br></p>
+<p><img width="92%" height="92%" src="https://bimsbstatic.mdc-berlin.de/landthaler/VoltRon/Package/images/registration_shiny_MSIimage.png" class="center"></p>
 </div>
 <div id="combine-voltron-object-1" class="section level3">
 <h3>Combine VoltRon object</h3>
@@ -1442,18 +1421,6 @@ sample. The registered spatial coordinate system of the MSI assay
 VRBlock &lt;- merge(merge_list[[1]], merge_list[-1], samples = &quot;SMA&quot;)
 VRBlock
 vrSpatialNames(VRBlock, assay = &quot;all&quot;)</code></pre>
-<p>To check the alignment, we can plot the total counts of Visium spots
-and the total intensity of MSI pixels. Both show the tissue, and they
-should overlap when the datasets are aligned. After the registration,
-MSI pixels are rotated and stretched, hence they are no longer on a
-regular grid and cannot be drawn as a raster (which exhausts the
-memory). We set <strong>n.tile</strong> to draw them as binned tiles
-instead.</p>
-<pre class="r watch-out"><code>library(patchwork)
-g1 &lt;- vrSpatialFeaturePlot(VRBlock, assay = &quot;Visium&quot;, features = &quot;Count&quot;, crop = FALSE)
-g2 &lt;- vrSpatialFeaturePlot(VRBlock, assay = &quot;MSI&quot;, features = &quot;Count&quot;, crop = FALSE, n.tile = 100)
-g1 | g2</code></pre>
-<p><br></p>
 </div>
 </div>
 
