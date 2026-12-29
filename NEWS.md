@@ -3,9 +3,13 @@
 -   `registerSpatialData` now adjusts affine/homography transformation matrices for prior rotations
     performed interactively in the Shiny application, and `interactive = FALSE` returns the computed 
     mapping in `mapping_parameters$mapping` (#320).
--   `vrNeighbourhoodEnrichment` now performs neighhorhood enrichment in C++/Rcpp, and `combine.assays = TRUE` 
+-   `vrNeighbourhoodEnrichment` now performs neighborhood enrichment in C++/Rcpp, and `combine.assays = TRUE` 
     conducts a single neighborhood enrichment test across all assays (#318).
 -   Moved `saveVoltRon` and `loadVoltRon` functions to `VoltRonStore` v0.2.0 (#321).
+-   Added `importCardinal` (experimental) for importing mass spectrometry imaging (metabolomics) data from 
+    Cardinal `MSImagingExperiment` objects as pixel-based `tile` assays (#319).
+-   Added `getEmbeddingImage` (experimental) to add a color-coded embedding, e.g. the first three principal 
+    components as RGB, to the image of a `tile` assay (#319).
 
 # VoltRon 0.4.0
 
@@ -13,7 +17,7 @@
     with no images into images before alignment (#309).
 -   The B-spline (SimpleITK) transformation in a registration mapping is now stored as
     plain Elastix transform parameters instead of `TransformixImageFilter` pointers. 
-    Mapping for observations are defined using `SimpleITK::InvertDisplacementFieldImageFilter` (#311).
+    Mapping for observations is defined using `SimpleITK::InvertDisplacementFieldImageFilter` (#311).
 -   Added `importMERFISH` function for importing Vizgen MERSCOPE (MERFISH) data. Cell boundaries are 
     detected automatically as either a single parquet file or a folder of HDF5 files, and 
     both cell boundaries (`import_segments`) and transcripts (`import_molecules`) are optional (#313).

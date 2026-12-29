@@ -51,9 +51,16 @@ test_that("molecule/tile data", {
   vrimgdata <- importImageData(img, tile.size = 10)
   data <- vrData(vrimgdata)
   expect_equal(nrow(data), 0)
-  expect_equal(ncol(data), 
+  expect_equal(ncol(data),
                length(vrSpatialPoints(vrimgdata)))
-  
+
+  # get features of a tile assay with data
+  vrimgdata <- generateTileData(vrimgdata)
+  data <- vrData(vrimgdata, features = c("pixel1", "pixel2"))
+  expect_equal(rownames(data), c("pixel1", "pixel2"))
+  expect_equal(ncol(data), length(vrSpatialPoints(vrimgdata)))
+  expect_error(vrData(vrimgdata, features = "art"))
+
   # return
   expect_equal(1,1L)
 })
