@@ -2609,6 +2609,26 @@ convertToSitkImage <- function(img){
 # points are mapped (see `.sitk_invert_field`, which takes about a second) and
 # applied in R.
 
+#' .check_simpleitk
+#'
+#' Stop with the installation instructions of the README if the SimpleITK package
+#' is not installed.
+#'
+#' @return invisibly TRUE, or an error if SimpleITK is not installed
+#'
+#' @noRd
+.check_simpleitk <- function() {
+  if (!requireNamespace("SimpleITK", quietly = TRUE)) {
+    stop(
+      "Please install the 'SimpleITK' package for non-rigid alignment with B-splines:\n",
+      "  install.packages(\"SimpleITK.foyer\", repos = \"https://simpleitk.r-universe.dev\", type = \"source\")\n",
+      "  SimpleITK.foyer::install_simpleitk()",
+      call. = FALSE
+    )
+  }
+  invisible(TRUE)
+}
+
 #' .sitk_tempdir
 #'
 #' A new and empty temporary directory, the caller removes it with `on.exit`
@@ -2682,11 +2702,7 @@ convertToSitkImage <- function(img){
 .sitk_invert_field <- function(parameters, max_samples = 1024L, nthreads = -1){
 
   # check SimpleITK
-  if (!requireNamespace('SimpleITK')) {
-    stop("Please install SimpleITK package!: ", 
-         "remotes::install_github('BIMSBbioinfo/SimpleITKRInstaller')", 
-         ", this is gonna take a while :)")
-  }
+  .check_simpleitk()
   
   # multi threading
   if(nthreads >= 1){
@@ -3346,11 +3362,7 @@ applyMapping <- function(coords, mapping){
 applySimpleITKMapping <- function(coords, mapping, nthreads){
   
   # check SimpleITK
-  if (!requireNamespace('SimpleITK')) {
-    stop("Please install SimpleITK package!: ", 
-         "remotes::install_github('BIMSBbioinfo/SimpleITKRInstaller')", 
-         ", this is gonna take a while :)")
-  }
+  .check_simpleitk()
   
   # temp dir, a new one for every call and deleted on exit
   tmpdir <- .sitk_tempdir()
@@ -3685,11 +3697,7 @@ warpImage <- function(ref_image, query_image, mapping) {
 warpSimpleITKImage <- function(query_image, mapping) {
   
   # check SimpleITK
-  if (!requireNamespace('SimpleITK')) {
-    stop("Please install SimpleITK package!: ", 
-         "remotes::install_github('BIMSBbioinfo/SimpleITKRInstaller')", 
-         ", this is gonna take a while :)")
-  }
+  .check_simpleitk()
   
   # check the transformation
   if (!is.list(mapping)) {
@@ -4769,11 +4777,7 @@ getSimpleITKAutomatedRegistration <- function(
     nthreads = -1
 ){
   # check SimpleITK
-  if (!requireNamespace('SimpleITK')) {
-    stop("Please install SimpleITK package!: ",
-         "remotes::install_github('BIMSBbioinfo/SimpleITKRInstaller')",
-         ", this is gonna take a while :)")
-  }
+  .check_simpleitk()
 
   # images after the coarse alignment
   prep <- .prepareFineRegistration(
