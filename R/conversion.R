@@ -484,6 +484,11 @@ as.AnnData <- function(
       spatial_AssayID = coords
     )
   )
+  # anndataR cannot store matrix column names in h5ad files
+  obsm <- lapply(obsm, function(x) {
+    if (is.matrix(x)) colnames(x) <- NULL
+    x
+  })
   # segments can be null so add later
   obsm[["segmentation"]] = segmentations_array
 
