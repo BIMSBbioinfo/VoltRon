@@ -916,16 +916,24 @@ as.Giotto <- function(object, assay = NULL, reg = FALSE) {
     assay_object <- object[[assy]]
     if (vrAssayTypes(assay_object) == "cell") {
       img <- vrImages(assay_object)
-      gio_img <- Giotto::createGiottoImage(
-        gio,
-        spat_unit = "cell",
-        mg_object = img
+      imginfo <- getImageInfo(img)
+      imgfile <- tempfile(fileext = ".png")
+      magick::image_write(img, path = imgfile, format = "png")
+      gio_img <- withCallingHandlers(
+        Giotto::createGiottoLargeImage(
+          raster_object = imgfile,
+          name = assy,
+          negative_y = FALSE,
+          extent = Giotto::ext(0, imginfo$width, 0, imginfo$height),
+          verbose = FALSE
+        ),
+        warning = function(w) {
+          if (grepl("unknown extent", conditionMessage(w))) {
+            invokeRestart("muffleWarning")
+          }
+        }
       )
-      gio <- Giotto::addGiottoImage(
-        gio,
-        images = list(gio_img),
-        spat_loc_name = "cell"
-      )
+      gio <- Giotto::addGiottoImage(gio, images = list(gio_img))
     } else {
       stop(
         "Currently VoltRon does only support converting cell type spatial data sets into Giotto objects!"
