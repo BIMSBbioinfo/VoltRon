@@ -10,12 +10,10 @@
     Cardinal `MSImagingExperiment` objects as pixel-based `tile` assays (#319).
 -   Added `getEmbeddingImage` (experimental) to add a color-coded embedding, e.g. the first three principal 
     components as RGB, to the image of a `tile` assay (#319).
--   `anndata` R package is now fully deprecated, `anndataR` is used instead.
--   `as.AnnData` now writes `.zarr` files with `anndataR` (Zarr v3) instead of the Python `anndata` module. 
-    Python is only used if `create.ometiff = TRUE`.
--   Deprecated `as.Zarr` and `as.OmeZarr`, use `ome_write` of the [romeo](https://github.com/Huber-group-EMBL/romeo) 
-    package instead.
--   The Basilisk environment now uses Python 3.12, Zarr v3 and `ome-zarr` 0.19.
+-   `anndata` R package is now fully deprecated, `anndataR` is used instead. `as.AnnData` now writes `.zarr` 
+    files with `anndataR` (Zarr v3) instead of the Python `anndata` module. Python is only used if `create.ometiff = TRUE`. 
+    Deprecated `as.Zarr` and `as.OmeZarr`, use `ome_write` of the [romeo](https://github.com/Huber-group-EMBL/romeo) 
+    package instead. The Basilisk environment now uses Python 3.12, Zarr v3 and `ome-zarr` 0.19 (#327).
 
 # VoltRon 0.4.0
 
