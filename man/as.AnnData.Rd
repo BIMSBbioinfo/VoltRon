@@ -27,14 +27,15 @@ if NULL, the default assay will be used, see \link{vrMainAssay}.}
 \item{flip_coordinates}{if TRUE, the spatial coordinates
 (including segments) will be flipped.}
 
-\item{method}{the package to use for conversion: "anndataR" or "anndata".}
+\item{method}{the package to write h5ad files, "anndataR". The "anndata"
+option is deprecated and anndataR is used instead.}
 
 \item{create.ometiff}{should an ometiff file be generated of default
 image of the object}
 
-\item{python.path}{the path to the python binary, otherwise either
-\code{basilisk} package is used or \code{getOption("voltron.python.path")}
-should be not NULL.}
+\item{python.path}{the path to the python binary, only used if
+\code{create.ometiff} is TRUE, otherwise either \code{basilisk} package is
+used or \code{getOption("voltron.python.path")} should be not NULL.}
 
 \item{...}{additional parameters passed to \link{vrImages}.}
 }

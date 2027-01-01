@@ -17,5 +17,15 @@ as.Zarr(object, out_path, image_id)
 \item{image_id}{image name}
 }
 \description{
-Generic methods to save VoltRon or magick-image objects as zarr files
+(Deprecated) Generic methods to save VoltRon or magick-image objects as zarr files
 }
+\section{Deprecated}{
+
+\code{as.Zarr} and \code{as.OmeZarr} are deprecated and will be removed in a future release. 
+Please use \code{ome_write} of the \href{https://github.com/Huber-group-EMBL/romeo}{romeo} package 
+to write OME-Zarr images. \code{romeo} can be installed from R-universe:
+
+\preformatted{install.packages("romeo", 
+  repos = c("https://huber-group-embl.r-universe.dev", BiocManager::repositories()))}
+}
+

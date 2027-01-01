@@ -133,10 +133,8 @@ VoltRon incorporates utilities
 We will transform VoltRon objects of Xenium data into zarr arrays, and use them for interactive visualization in [Vitessce](http://vitessce.io/). We should first download the vitessceR package which incorporates wrapper function to visualize zarr arrays interactively in R.
 
 ```{r class.source="watch-out", eval = FALSE}
-if (!require("devtools", quietly = TRUE))
-    install.packages("devtools")
 if (!require("vitessceR", quietly = TRUE))
-    devtools::install_github("Artur-man/vitessceR")
+    devtools::install_github("vitessce/vitessceR")
 ```
 
 We can convert the VoltRon object into an AnnData object and save it as a a zarr array using the **as.AnnData** function which will create the array in the specified location. We use the **flip_coordinates=TRUE** argument to flip the coordinates of cells vertically, hence match it with the top to bottom system of the background DAPI image. Also, we can save an OMETIFF file of the DAPI image using **create.ometiff** argument to be used by vitessceR later.

@@ -305,7 +305,7 @@ rownames(.dccMetadata[["protocolData"]])[
 
 #' get the Python Basilisk environment
 #'
-#' Defines a conda environment via Basilisk, which is used to convert R objects to Zarr stores.
+#' Defines a Python environment via Basilisk, which is used to write OME-TIFF (\code{as.OmeTiff}) and OME-Zarr (deprecated, \code{as.OmeZarr}) images.
 #'
 #' @export
 getBasilisk <- function() {
@@ -314,20 +314,14 @@ getBasilisk <- function() {
   }
 
   basilisk.packages = c(
-    "python=3.11",
-    "numpy==1.*",
-    "pandas==1.*",
-    "anndata==0.8.*",
-    "h5py==3.*",
-    "natsort==7.*",
-    "packaging==20.*",
-    "scipy==1.*",
-    "zarr==2.*",
-    "numcodecs==0.*",
-    "tifffile==2024.2.12"
+    "python=3.12",
+    "numpy==2.*",
+    "zarr==3.*",
+    "tifffile==2026.*"
   )
+  # ome-zarr 0.18 and 0.19 keep the 'omero' channel metadata passed by as.OmeZarr, 0.20+ does not accept it
   basilisk.pip = c(
-    "ome-zarr==0.2.1"
+    "ome-zarr==0.19.2"
   )
 
   py_env <- basilisk::BasiliskEnvironment(
