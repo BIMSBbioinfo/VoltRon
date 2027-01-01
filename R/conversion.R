@@ -578,6 +578,18 @@ as.AnnData <- function(
 # Zarr ####
 ####
 
+#' @noRd
+.deprecateZarr <- function(fun) {
+  .Deprecated(
+    msg = paste0(
+      "'", fun, "' is deprecated and will be removed in a future release of VoltRon. ",
+      "Please use 'ome_write' of the romeo package instead: ",
+      "install.packages('romeo', repos = c('https://huber-group-embl.r-universe.dev', ",
+      "BiocManager::repositories()))"
+    )
+  )
+}
+
 #' @rdname as.Zarr
 #'
 #' @importFrom magick image_raster
@@ -585,6 +597,8 @@ as.AnnData <- function(
 #'
 #' @export
 "as.Zarr.magick-image" <- function(object, out_path, image_id = "image_1") {
+  .deprecateZarr("as.Zarr")
+
   # check packages
   if (!requireNamespace('basilisk')) {
     stop("Please install basilisk package!: BiocManager::install('basilisk')")
@@ -744,17 +758,21 @@ with tifffile.TiffWriter('",
 
 #' as.OmeZarr
 #'
-#' Converting VoltRon (magick) images to ome.tiff
+#' (Deprecated) Converting VoltRon (magick) images to ome.zarr
 #'
 #' @param object a magick-image object
-#' @param out_path output path to ome.tiff file
+#' @param out_path output path to ome.zarr file
 #' @param image_id image name
+#'
+#' @inheritSection as.Zarr Deprecated
 #'
 #' @importFrom magick image_raster
 #' @importFrom grDevices col2rgb
 #'
 #' @export
 as.OmeZarr <- function(object, out_path, image_id = "image_1") {
+  .deprecateZarr("as.OmeZarr")
+
   # check packages
   if (!requireNamespace('basilisk')) {
     stop("Please install basilisk package!: BiocManager::install('basilisk')")

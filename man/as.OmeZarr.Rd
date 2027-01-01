@@ -9,10 +9,20 @@ as.OmeZarr(object, out_path, image_id = "image_1")
 \arguments{
 \item{object}{a magick-image object}
 
-\item{out_path}{output path to ome.tiff file}
+\item{out_path}{output path to ome.zarr file}
 
 \item{image_id}{image name}
 }
 \description{
-Converting VoltRon (magick) images to ome.tiff
+(Deprecated) Converting VoltRon (magick) images to ome.zarr
 }
+\section{Deprecated}{
+
+\code{as.Zarr} and \code{as.OmeZarr} are deprecated and will be removed in a future release. 
+Please use \code{ome_write} of the \href{https://github.com/Huber-group-EMBL/romeo}{romeo} package 
+to write OME-Zarr images. \code{romeo} can be installed from R-universe:
+
+\preformatted{install.packages("romeo", 
+  repos = c("https://huber-group-embl.r-universe.dev", BiocManager::repositories()))}
+}
+

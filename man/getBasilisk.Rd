@@ -7,5 +7,5 @@
 getBasilisk()
 }
 \description{
-Defines a conda environment via Basilisk, which is used to convert R objects to Zarr stores.
+Defines a Python environment via Basilisk, which is used to write OME-TIFF (\code{as.OmeTiff}) and OME-Zarr (deprecated, \code{as.OmeZarr}) images.
 }
