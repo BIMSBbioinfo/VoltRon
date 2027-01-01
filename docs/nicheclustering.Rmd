@@ -20,6 +20,21 @@ body {
   margin-left: auto;
   margin-right: auto;
 }
+
+.seurat-note {
+  border-left: 5px solid #005A9C;
+  background-color: #E3F0FF;
+  padding: 16px 18px;
+  margin: 22px 0;
+  border-radius: 8px;
+  font-size: 15px;
+}
+.seurat-note strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 16px;
+}
+
 </style>
 
 ```{css, echo=FALSE}
@@ -142,6 +157,14 @@ if(!requireNamespace("spacexr"))
 ```
 
 After running **getDeconvolution**, an additional feature set within the same Visium assay with name **Decon** will be created.
+
+<div class="seurat-note">
+<strong>Seurat v5 Compatibility</strong>
+If your Seurat reference object contains multiple assay layers, run 
+<code>SeuratObject::JoinLayers()</code> before calling 
+<code>getDeconvolution()</code>. VoltRon does not automatically join assay layers.
+</div>
+
 
 ```{r eval = FALSE, class.source="watch-out"}
 library(spacexr)
@@ -295,6 +318,13 @@ We will use the public single nucleus RNA-seq (snRNA-seq) data from available [h
 We will use this reference for deconvoluting each Visium across 
 each for Visium assay in the VoltRon object. See [Niche Clustering](nicheclustering.html) 
 tutorial for more information on spot deconvolution.
+
+<div class="seurat-note">
+<strong>Seurat v5 Compatibility</strong>
+If your Seurat reference object contains multiple assay layers, run 
+<code>SeuratObject::JoinLayers()</code> before calling 
+<code>getDeconvolution()</code>. VoltRon does not automatically join assay layers.
+</div>
 
 ```{r class.source="watch-out", eval = FALSE} 
 # single cell reference
