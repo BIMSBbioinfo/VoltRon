@@ -159,17 +159,8 @@ test_that("as.SpatialExperiment", {
 test_that("as.VoltRon, SpatialExperiment", {
   skip_if_not_installed("SpatialExperiment")
 
-  # a small SpatialExperiment
-  counts <- matrix(
-    rpois(200, 5), nrow = 10,
-    dimnames = list(paste0("gene", 1:10), paste0("spot", 1:20))
-  )
-  spe <- SpatialExperiment::SpatialExperiment(
-    assays = list(counts = counts),
-    colData = S4Vectors::DataFrame(celltype = rep(c("a", "b"), 10), row.names = colnames(counts)),
-    spatialCoords = matrix(runif(40), ncol = 2, dimnames = list(colnames(counts), c("x", "y"))),
-    sample_id = "sample1"
-  )
-  spe_vr <- as.VoltRon(spe, assay_name = "Xenium", verbose = FALSE)
-  expect_s4_class(spe_vr, "VoltRon")
+  visium_data_spe <- VoltRon::as.SpatialExperiment(visium_data)
+  expect_s4_class(xenium_data_spe, "SpatialExperiment")
+  visium_data_vr <- as.VoltRon(visium_data_spe, assay_name = "Visium", verbose = FALSE)
+  expect_s4_class(visium_data_vr, "VoltRon")
 })
