@@ -160,7 +160,7 @@ test_that("as.VoltRon, SpatialExperiment", {
   skip_if_not_installed("SpatialExperiment")
 
   visium_data_spe <- VoltRon::as.SpatialExperiment(visium_data)
-  expect_s4_class(xenium_data_spe, "SpatialExperiment")
+  expect_s4_class(visium_data_spe, "SpatialExperiment")
   visium_data_vr <- as.VoltRon(visium_data_spe, assay_name = "Visium", verbose = FALSE)
   expect_s4_class(visium_data_vr, "VoltRon")
 })
