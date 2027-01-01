@@ -1,7 +1,7 @@
 Package: VoltRon
 Type: Package
 Title: VoltRon for Spatial Omics Data Integration and Analysis
-Version: 0.4.1
+Version: 0.5.0
 Depends: R (>= 4.6.0)
 Author@R: 
 	person("Artür", "Manukyan", 
@@ -61,7 +61,7 @@ Collate:
     'spatial.R'
     'visualization.R'
 Suggests:
-    testthat (>= 3.0.0),
+    testthat (>= 3.3.0),
     arrow,
     RBioFormats,
     basilisk,
@@ -89,7 +89,6 @@ Suggests:
     ggforce,
     ggnewscale,
     anndataR,
-    anndata,
     SimpleITK,
     harmony,
     RSTalign,

@@ -278,13 +278,16 @@ as.Seurat <- function(
 #' @export
 #'
 convertAnnDataToVoltRon <- function(file, AssayID = NULL, ...) {
-  # check anndata package
-  if (!requireNamespace('anndata')) {
-    stop("Please install anndata package!: install.packages('anndata')")
+  # check anndataR package
+  if (!requireNamespace('anndataR', quietly = TRUE)) {
+    stop(
+      "Please install anndataR package!: ",
+      "devtools::install_github('scverse/anndataR')"
+    )
   }
 
   # read anndata
-  adata <- anndata::read_h5ad(file)
+  adata <- anndataR::read_h5ad(file)
 
   # raw counts
   rawdata <- as.matrix(t(adata$X))
@@ -331,12 +334,13 @@ convertAnnDataToVoltRon <- function(file, AssayID = NULL, ...) {
 #' @param file the name of the h5ad file.
 #' @param flip_coordinates if TRUE, the spatial coordinates
 #' (including segments) will be flipped.
-#' @param method the package to use for conversion: "anndataR" or "anndata".
+#' @param method the package to write h5ad files, "anndataR". The "anndata"
+#' option is deprecated and anndataR is used instead.
 #' @param create.ometiff should an ometiff file be generated of default
 #' image of the object
-#' @param python.path the path to the python binary, otherwise either
-#' \code{basilisk} package is used or \code{getOption("voltron.python.path")}
-#' should be not NULL.
+#' @param python.path the path to the python binary, only used if
+#' \code{create.ometiff} is TRUE, otherwise either \code{basilisk} package is
+#' used or \code{getOption("voltron.python.path")} should be not NULL.
 #' @param ... additional parameters passed to \link{vrImages}.
 #'
 #' @details
@@ -480,80 +484,56 @@ as.AnnData <- function(
       spatial_AssayID = coords
     )
   )
+  # anndataR cannot store matrix column names in h5ad files
+  obsm <- lapply(obsm, function(x) {
+    if (is.matrix(x)) colnames(x) <- NULL
+    x
+  })
   # segments can be null so add later
   obsm[["segmentation"]] = segmentations_array
 
+  # store strings as categories, as done by the python anndata package
+  metadata[] <- lapply(metadata, function(x) {
+    if (is.character(x)) factor(x) else x
+  })
+
   # save as zarr
   if (grepl(".zarr[/]?$", file)) {
-    # check packages
-    if (!requireNamespace('reticulate')) {
-      stop("Please install reticulate package!: install.packages('reticulate')")
-    }
-    if (!requireNamespace('DelayedArray')) {
+    if (!requireNamespace('anndataR', quietly = TRUE)) {
       stop(
-        "Please install DelayedArray package for using DelayedArray functions"
+        "Please install anndataR package!: ",
+        "devtools::install_github('scverse/anndataR')"
       )
     }
 
-    # run basilisk to call zarr methods
-    python.path <- getPythonPath(python.path)
-    if (!is.null(python.path)) {
-      reticulate::use_python(python = python.path)
+    # create anndata using anndataR
+    adata <- anndataR::AnnData(
+      X = t(data),
+      obs = metadata,
+      obsm = obsm,
+      uns = uns
+    )
 
-      zarr <- reticulate::import("zarr")
-      anndata <- reticulate::import("anndata")
-      make_numpy_friendly <- function(x) {
-        if (DelayedArray::is_sparse(x)) {
-          methods::as(x, "dgCMatrix")
-        } else {
-          as.matrix(x)
+    # clear an existing store, as done for h5ad files
+    unlink(file, recursive = TRUE)
+
+    # write a Zarr v2 store with gzip compression, which are read by the
+    # Vitessce viewer (vitessceR)
+    withCallingHandlers(
+      anndataR::write_zarr(
+        adata,
+        path = file,
+        compression = "gzip",
+        mode = "w"
+      ),
+      warning = function(w) {
+        # deprecation warning of Rarr, raised for every array that is written
+        if (grepl("future version of Rarr", conditionMessage(w), fixed = TRUE)) {
+          invokeRestart("muffleWarning")
         }
       }
-      X <- make_numpy_friendly(t(data))
-      adata <- anndata$AnnData(X = X, obs = metadata, obsm = obsm, uns = uns)
-      adata <- reticulate::r_to_py(adata)
-      adata$write_zarr(file)
-      success <- TRUE
-    } else if (requireNamespace('basilisk')) {
-      py_env <- getBasilisk()
-      proc <- basilisk::basiliskStart(py_env)
-      on.exit(basilisk::basiliskStop(proc))
-      success <- basilisk::basiliskRun(
-        proc,
-        function(data, metadata, obsm, coords, segments, uns, file) {
-          zarr <- reticulate::import("zarr")
-          anndata <- reticulate::import("anndata")
-          make_numpy_friendly <- function(x) {
-            if (DelayedArray::is_sparse(x)) {
-              methods::as(x, "dgCMatrix")
-            } else {
-              as.matrix(x)
-            }
-          }
-          X <- make_numpy_friendly(t(data))
-          adata <- anndata$AnnData(
-            X = X,
-            obs = metadata,
-            obsm = obsm,
-            uns = uns
-          )
-          adata <- reticulate::r_to_py(adata)
-          adata$write_zarr(file)
-          return(TRUE)
-        },
-        data = data,
-        metadata = metadata,
-        obsm = obsm,
-        coords = coords,
-        uns = uns,
-        file = file
-      )
-    } else {
-      stop(
-        "Please define the 'python.path' or install the basilisk package!: ",
-        "BiocManager::install('basilisk')"
-      )
-    }
+    )
+    success <- TRUE
 
     if (create.ometiff) {
       success2 <- as.OmeTiff(
@@ -570,13 +550,12 @@ as.AnnData <- function(
   } else if (grepl(".h5ad$", file)) {
     if(method == "anndata")
       message("anndata is deprecated for h5ad files in VoltRon! ", 
-              "Using anndataR instead,")
+              "Using anndataR instead.")
 
     if (!requireNamespace('anndataR', quietly = TRUE)) {
       stop(
-        "The anndataR package is not installed. Please choose the 'anndata' ",
-        "method or install anndataR: devtools::",
-        "install_github('scverse/anndataR')"
+        "Please install anndataR package!: ",
+        "devtools::install_github('scverse/anndataR')"
       )
     }
     
@@ -601,6 +580,18 @@ as.AnnData <- function(
 # Zarr ####
 ####
 
+#' @noRd
+.deprecateZarr <- function(fun) {
+  .Deprecated(
+    msg = paste0(
+      "'", fun, "' is deprecated and will be removed in a future release of VoltRon. ",
+      "Please use 'ome_write' of the romeo package instead: ",
+      "install.packages('romeo', repos = c('https://huber-group-embl.r-universe.dev', ",
+      "BiocManager::repositories()))"
+    )
+  )
+}
+
 #' @rdname as.Zarr
 #'
 #' @importFrom magick image_raster
@@ -608,6 +599,8 @@ as.AnnData <- function(
 #'
 #' @export
 "as.Zarr.magick-image" <- function(object, out_path, image_id = "image_1") {
+  .deprecateZarr("as.Zarr")
+
   # check packages
   if (!requireNamespace('basilisk')) {
     stop("Please install basilisk package!: BiocManager::install('basilisk')")
@@ -767,17 +760,21 @@ with tifffile.TiffWriter('",
 
 #' as.OmeZarr
 #'
-#' Converting VoltRon (magick) images to ome.tiff
+#' (Deprecated) Converting VoltRon (magick) images to ome.zarr
 #'
 #' @param object a magick-image object
-#' @param out_path output path to ome.tiff file
+#' @param out_path output path to ome.zarr file
 #' @param image_id image name
+#'
+#' @inheritSection as.Zarr Deprecated
 #'
 #' @importFrom magick image_raster
 #' @importFrom grDevices col2rgb
 #'
 #' @export
 as.OmeZarr <- function(object, out_path, image_id = "image_1") {
+  .deprecateZarr("as.OmeZarr")
+
   # check packages
   if (!requireNamespace('basilisk')) {
     stop("Please install basilisk package!: BiocManager::install('basilisk')")
@@ -908,16 +905,24 @@ as.Giotto <- function(object, assay = NULL, reg = FALSE) {
     assay_object <- object[[assy]]
     if (vrAssayTypes(assay_object) == "cell") {
       img <- vrImages(assay_object)
-      gio_img <- Giotto::createGiottoImage(
-        gio,
-        spat_unit = "cell",
-        mg_object = img
+      imginfo <- getImageInfo(img)
+      imgfile <- tempfile(fileext = ".png")
+      magick::image_write(img, path = imgfile, format = "png")
+      gio_img <- withCallingHandlers(
+        Giotto::createGiottoLargeImage(
+          raster_object = imgfile,
+          name = assy,
+          negative_y = FALSE,
+          extent = Giotto::ext(0, imginfo$width, 0, imginfo$height),
+          verbose = FALSE
+        ),
+        warning = function(w) {
+          if (grepl("unknown extent", conditionMessage(w))) {
+            invokeRestart("muffleWarning")
+          }
+        }
       )
-      gio <- Giotto::addGiottoImage(
-        gio,
-        images = list(gio_img),
-        spat_loc_name = "cell"
-      )
+      gio <- Giotto::addGiottoImage(gio, images = list(gio_img))
     } else {
       stop(
         "Currently VoltRon does only support converting cell type spatial data sets into Giotto objects!"

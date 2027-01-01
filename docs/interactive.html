@@ -539,10 +539,8 @@ and use them for interactive visualization in <a
 href="http://vitessce.io/">Vitessce</a>. We should first download the
 vitessceR package which incorporates wrapper function to visualize zarr
 arrays interactively in R.</p>
-<pre class="r watch-out"><code>if (!require(&quot;devtools&quot;, quietly = TRUE))
-    install.packages(&quot;devtools&quot;)
-if (!require(&quot;vitessceR&quot;, quietly = TRUE))
-    devtools::install_github(&quot;Artur-man/vitessceR&quot;)</code></pre>
+<pre class="r watch-out"><code>if (!require(&quot;vitessceR&quot;, quietly = TRUE))
+    devtools::install_github(&quot;vitessce/vitessceR&quot;)</code></pre>
 <p>We can convert the VoltRon object into an AnnData object and save it
 as a a zarr array using the <strong>as.AnnData</strong> function which
 will create the array in the specified location. We use the
