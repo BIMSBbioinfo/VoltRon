@@ -492,6 +492,11 @@ as.AnnData <- function(
   # segments can be null so add later
   obsm[["segmentation"]] = segmentations_array
 
+  # store strings as categories, as done by the python anndata package
+  metadata[] <- lapply(metadata, function(x) {
+    if (is.character(x)) factor(x) else x
+  })
+
   # save as zarr
   if (grepl(".zarr[/]?$", file)) {
     if (!requireNamespace('anndataR', quietly = TRUE)) {
@@ -501,11 +506,6 @@ as.AnnData <- function(
       )
     }
 
-    # store strings as categories, as done by the python anndata package
-    metadata[] <- lapply(metadata, function(x) {
-      if (is.character(x)) factor(x) else x
-    })
-
     # create anndata using anndataR
     adata <- anndataR::AnnData(
       X = t(data),
@@ -513,6 +513,9 @@ as.AnnData <- function(
       obsm = obsm,
       uns = uns
     )
+
+    # clear an existing store, as done for h5ad files
+    unlink(file, recursive = TRUE)
 
     # write a Zarr v2 store with gzip compression, which are read by the
     # Vitessce viewer (vitessceR)
@@ -522,7 +525,6 @@ as.AnnData <- function(
         path = file,
         compression = "gzip",
         mode = "w"
-        # zarr_format = 2
       ),
       warning = function(w) {
         # deprecation warning of Rarr, raised for every array that is written

@@ -61,7 +61,7 @@ Collate:
     'spatial.R'
     'visualization.R'
 Suggests:
-    testthat (>= 3.0.0),
+    testthat (>= 3.3.0),
     arrow,
     RBioFormats,
     basilisk,
