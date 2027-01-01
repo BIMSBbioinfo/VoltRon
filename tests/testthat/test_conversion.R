@@ -47,28 +47,20 @@ test_that("as.AnnData", {
   unlink(zarr_file, recursive = TRUE)
 })
 
-test_that("as.AnnData, python path", {
+test_that("as.AnnData, zarr", {
   skip_if_not_installed("anndataR")
   
   # get data
   data("visium_data")
-  data("xenium_data")
 
-  # python.path
-  expect_error(as.AnnData(visium_data, file = zarr_file, python.path = ""))
-
-  # TODO: doesnt give the expected error
-  #       because the python path actually exists in some OS
-  # python.path
-  # python.path <- system("which python", intern = TRUE)
-  # expect_error(as.AnnData(visium_data, file = zarr_file, python.path = python.path))
-  # expect_error(as.AnnData(visium_data, file = zarr_file, python.path = ""))
-  # options(voltron.python.path = python.path)
-  # expect_error(as.AnnData(visium_data, file = zarr_file))
-  
-  # options path
-  options(voltron.python.path = NULL)
+  # zarr files are written without python
   expect_true(as.AnnData(visium_data, file = zarr_file))
+  
+  # python.path is only used for the ome.tiff file
+  expect_error(as.AnnData(
+    visium_data, file = zarr_file, create.ometiff = TRUE, python.path = ""
+  ))
+  unlink(zarr_file, recursive = TRUE)
 })
 
 test_that("as.ometiff", {

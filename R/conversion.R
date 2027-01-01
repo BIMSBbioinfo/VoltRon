@@ -338,9 +338,9 @@ convertAnnDataToVoltRon <- function(file, AssayID = NULL, ...) {
 #' option is deprecated and anndataR is used instead.
 #' @param create.ometiff should an ometiff file be generated of default
 #' image of the object
-#' @param python.path the path to the python binary, otherwise either
-#' \code{basilisk} package is used or \code{getOption("voltron.python.path")}
-#' should be not NULL.
+#' @param python.path the path to the python binary, only used if
+#' \code{create.ometiff} is TRUE, otherwise either \code{basilisk} package is
+#' used or \code{getOption("voltron.python.path")} should be not NULL.
 #' @param ... additional parameters passed to \link{vrImages}.
 #'
 #' @details
@@ -494,75 +494,44 @@ as.AnnData <- function(
 
   # save as zarr
   if (grepl(".zarr[/]?$", file)) {
-    # check packages
-    if (!requireNamespace('reticulate')) {
-      stop("Please install reticulate package!: install.packages('reticulate')")
-    }
-    if (!requireNamespace('DelayedArray')) {
+    if (!requireNamespace('anndataR', quietly = TRUE)) {
       stop(
-        "Please install DelayedArray package for using DelayedArray functions"
+        "Please install anndataR package!: ",
+        "devtools::install_github('scverse/anndataR')"
       )
     }
 
-    # run basilisk to call zarr methods
-    python.path <- getPythonPath(python.path)
-    if (!is.null(python.path)) {
-      reticulate::use_python(python = python.path)
+    # store strings as categories, as done by the python anndata package
+    metadata[] <- lapply(metadata, function(x) {
+      if (is.character(x)) factor(x) else x
+    })
 
-      zarr <- reticulate::import("zarr")
-      anndata <- reticulate::import("anndata")
-      make_numpy_friendly <- function(x) {
-        if (DelayedArray::is_sparse(x)) {
-          methods::as(x, "dgCMatrix")
-        } else {
-          as.matrix(x)
+    # create anndata using anndataR
+    adata <- anndataR::AnnData(
+      X = t(data),
+      obs = metadata,
+      obsm = obsm,
+      uns = uns
+    )
+
+    # write a Zarr v2 store with gzip compression, which are read by the
+    # Vitessce viewer (vitessceR)
+    withCallingHandlers(
+      anndataR::write_zarr(
+        adata,
+        path = file,
+        compression = "gzip",
+        mode = "w"
+        # zarr_format = 2
+      ),
+      warning = function(w) {
+        # deprecation warning of Rarr, raised for every array that is written
+        if (grepl("future version of Rarr", conditionMessage(w), fixed = TRUE)) {
+          invokeRestart("muffleWarning")
         }
       }
-      X <- make_numpy_friendly(t(data))
-      adata <- anndata$AnnData(X = X, obs = metadata, obsm = obsm, uns = uns)
-      adata <- reticulate::r_to_py(adata)
-      adata$write_zarr(file)
-      success <- TRUE
-    } else if (requireNamespace('basilisk')) {
-      py_env <- getBasilisk()
-      proc <- basilisk::basiliskStart(py_env)
-      on.exit(basilisk::basiliskStop(proc))
-      success <- basilisk::basiliskRun(
-        proc,
-        function(data, metadata, obsm, coords, segments, uns, file) {
-          zarr <- reticulate::import("zarr")
-          anndata <- reticulate::import("anndata")
-          make_numpy_friendly <- function(x) {
-            if (DelayedArray::is_sparse(x)) {
-              methods::as(x, "dgCMatrix")
-            } else {
-              as.matrix(x)
-            }
-          }
-          X <- make_numpy_friendly(t(data))
-          adata <- anndata$AnnData(
-            X = X,
-            obs = metadata,
-            obsm = obsm,
-            uns = uns
-          )
-          adata <- reticulate::r_to_py(adata)
-          adata$write_zarr(file)
-          return(TRUE)
-        },
-        data = data,
-        metadata = metadata,
-        obsm = obsm,
-        coords = coords,
-        uns = uns,
-        file = file
-      )
-    } else {
-      stop(
-        "Please define the 'python.path' or install the basilisk package!: ",
-        "BiocManager::install('basilisk')"
-      )
-    }
+    )
+    success <- TRUE
 
     if (create.ometiff) {
       success2 <- as.OmeTiff(

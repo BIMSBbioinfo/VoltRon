@@ -270,6 +270,6 @@ vrSpatialPlotVitessce <- function(
   }
   
   # vitessceR always loads Vitessce JS 3.4.6 and does not expose the version
-  # w$x$js_package_version <- "4.3.4"
+  w$x$js_package_version <- "3.9.11"
   w
 }
