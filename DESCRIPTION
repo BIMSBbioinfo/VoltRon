@@ -90,7 +90,6 @@ Suggests:
     ggforce,
     ggnewscale,
     anndataR,
-    anndata,
     SimpleITK,
     harmony,
     RSTalign,

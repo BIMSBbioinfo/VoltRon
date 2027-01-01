@@ -278,13 +278,16 @@ as.Seurat <- function(
 #' @export
 #'
 convertAnnDataToVoltRon <- function(file, AssayID = NULL, ...) {
-  # check anndata package
-  if (!requireNamespace('anndata')) {
-    stop("Please install anndata package!: install.packages('anndata')")
+  # check anndataR package
+  if (!requireNamespace('anndataR', quietly = TRUE)) {
+    stop(
+      "Please install anndataR package!: ",
+      "devtools::install_github('scverse/anndataR')"
+    )
   }
 
   # read anndata
-  adata <- anndata::read_h5ad(file)
+  adata <- anndataR::read_h5ad(file)
 
   # raw counts
   rawdata <- as.matrix(t(adata$X))
@@ -331,7 +334,8 @@ convertAnnDataToVoltRon <- function(file, AssayID = NULL, ...) {
 #' @param file the name of the h5ad file.
 #' @param flip_coordinates if TRUE, the spatial coordinates
 #' (including segments) will be flipped.
-#' @param method the package to use for conversion: "anndataR" or "anndata".
+#' @param method the package to write h5ad files, "anndataR". The "anndata"
+#' option is deprecated and anndataR is used instead.
 #' @param create.ometiff should an ometiff file be generated of default
 #' image of the object
 #' @param python.path the path to the python binary, otherwise either
@@ -570,13 +574,12 @@ as.AnnData <- function(
   } else if (grepl(".h5ad$", file)) {
     if(method == "anndata")
       message("anndata is deprecated for h5ad files in VoltRon! ", 
-              "Using anndataR instead,")
+              "Using anndataR instead.")
 
     if (!requireNamespace('anndataR', quietly = TRUE)) {
       stop(
-        "The anndataR package is not installed. Please choose the 'anndata' ",
-        "method or install anndataR: devtools::",
-        "install_github('scverse/anndataR')"
+        "Please install anndataR package!: ",
+        "devtools::install_github('scverse/anndataR')"
       )
     }
     

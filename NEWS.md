@@ -10,6 +10,8 @@
     Cardinal `MSImagingExperiment` objects as pixel-based `tile` assays (#319).
 -   Added `getEmbeddingImage` (experimental) to add a color-coded embedding, e.g. the first three principal 
     components as RGB, to the image of a `tile` assay (#319).
+-   `convertAnnDataToVoltRon` now reads h5ad files with `anndataR`, and the `anndata` R package is 
+    no longer a suggested package. Fixed the `read_h5ad` call in `importSTOmics` for `anndataR`.
 
 # VoltRon 0.4.0
 
