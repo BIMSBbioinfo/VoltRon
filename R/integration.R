@@ -879,23 +879,10 @@ getJointPCA <- function(
     object_subset <- object
   }
 
-  # set seed
-  set.seed(seed)
-
   # get PCA embedding
   normdata.1 <- vrData(object_subset, assay = assay, norm = TRUE)
-  # scale.data <- apply(normdata.1, 1, scale)
-  # pr.data <- irlba::prcomp_irlba(scale.data, n=dims, center=colMeans(scale.data))
-  pr.data <- BiocSingular::runPCA(
-    t(normdata.1),
-    rank = dims,
-    scale = TRUE,
-    center = TRUE,
-    BSPARAM = BiocSingular::FastAutoParam()
-  )
+  pr.data <- .runPCA(normdata.1, dims = dims, seed = seed)
   pr.data.1 <- pr.data$x
-  colnames(pr.data.1) <- paste0("PC", seq_len(dims))
-  rownames(pr.data.1) <- colnames(normdata.1)
   normdata.1 <- normdata.1 / (pr.data$sdev[1]^2)
 
   # get assay names
@@ -922,33 +909,15 @@ getJointPCA <- function(
 
   # get PCA embedding
   normdata.2 <- vrData(object_subset, assay = assay, norm = TRUE)
-  # scale.data <- apply(normdata.2, 1, scale)
-  # pr.data <- irlba::prcomp_irlba(scale.data, n=dims, center=colMeans(scale.data))
-  pr.data <- BiocSingular::runPCA(
-    t(normdata.2),
-    rank = dims,
-    scale = TRUE,
-    center = TRUE,
-    BSPARAM = BiocSingular::FastAutoParam()
-  )
+  pr.data <- .runPCA(normdata.2, dims = dims, seed = seed)
   pr.data.2 <- pr.data$x
-  colnames(pr.data.2) <- paste0("PC", seq_len(dims))
-  rownames(pr.data.2) <- colnames(normdata.2)
   normdata.2 <- normdata.2 / (pr.data$sdev[1]^2)
 
   # get joint PCA
   normdata <- rbind(normdata.1, normdata.2)
-  pr.data <- BiocSingular::runPCA(
-    t(normdata),
-    rank = dims,
-    scale = TRUE,
-    center = TRUE,
-    BSPARAM = BiocSingular::FastAutoParam()
-  )
+  pr.data <- .runPCA(normdata, dims = dims, seed = seed)
   prsdev <- pr.data$sdev
   pr.data <- pr.data$x
-  colnames(pr.data) <- paste0("PC", seq_len(dims))
-  rownames(pr.data) <- colnames(normdata)
   normdata <- normdata / (prsdev[1]^2)
 
   # set Embeddings

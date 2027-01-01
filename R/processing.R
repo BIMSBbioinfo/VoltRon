@@ -333,6 +333,25 @@ getVariableFeatures <- function(object, assay = NULL, n = 3000, ...) {
 # vrEmbeddings ####
 ####
 
+#' .runPCA
+#'
+#' PCA with scrapper on a features x observations matrix, returns the scores
+#' (observations x PCs) and the standard deviations of the PCs.
+#'
+#' @noRd
+.runPCA <- function(x, dims = 30, n.workers = 1, seed = 1) {
+  pca <- scrapper::runPca(
+    x,
+    number = dims,
+    scale = TRUE,
+    seed = seed,
+    num.threads = n.workers
+  )
+  pr.data <- t(pca$components)
+  dimnames(pr.data) <- list(colnames(x), paste0("PC", seq_len(ncol(pr.data))))
+  list(x = pr.data, sdev = sqrt(pca$variance.explained))
+}
+
 .getPCAMatrix <- function(
     object,
     dims = 30,
@@ -340,38 +359,8 @@ getVariableFeatures <- function(object, assay = NULL, n = 3000, ...) {
     data.type = "norm",
     seed = 1
 ) {
-  
-  # Compute PCA
-  set.seed(seed)
-  if (n.workers > 1) {
-    if (!requireNamespace("BiocParallel", quietly = TRUE)) {
-      stop(
-        "You have to install BiocParallel!: BiocManager::install('BiocParallel')"
-      )
-    }
-
-    pr.data <- BiocSingular::runPCA(
-      object,
-      rank = dims,
-      scale = TRUE,
-      center = TRUE,
-      BPPARAM = BiocParallel::MulticoreParam(n.workers),
-      BSPARAM = BiocSingular::FastAutoParam()
-    )$x
-  } else {
-    pr.data <- BiocSingular::runPCA(
-      object,
-      rank = dims,
-      scale = TRUE,
-      center = TRUE,
-      BSPARAM = BiocSingular::FastAutoParam()
-    )$x
-  }
-
-  # Label and save
-  colnames(pr.data) <- paste0("PC", seq_len(dims))
-  
-  return(pr.data)
+  # object is observations x features, scrapper takes features x observations
+  .runPCA(t(object), dims = dims, n.workers = n.workers, seed = seed)$x
 }
 
 #' @rdname getPCA
@@ -496,8 +485,10 @@ setMethod("getPCA", "VoltRon", .getPCAVoltRon)
 #' @param overwrite Whether the existing embedding with name 'type'
 #' should be overwritten in \link{vrEmbeddings}
 #' @param seed seed
+#' @param n.workers the number of threads used by \code{scrapper}, half of the available cores if NULL (default).
+#' Parallel optimization uses spinlocks, so it should not exceed the number of available CPUs.
 #'
-#' @importFrom uwot umap
+#' @importFrom scrapper runUmap
 #' @importFrom Matrix t
 #'
 #' @export
@@ -509,7 +500,8 @@ getUMAP <- function(
   dims = seq_len(30),
   umap.key = "umap",
   overwrite = FALSE,
-  seed = 1
+  seed = 1,
+  n.workers = NULL
 ) {
   # get data
   if (data.type %in% c("raw", "norm")) {
@@ -527,10 +519,21 @@ getUMAP <- function(
     }
   }
 
-  # get umap
-  set.seed(seed)
-  umap_data <- uwot::umap(data)
-  colnames(umap_data) <- c("x", "y")
+  # half of the available cores by default
+  if (is.null(n.workers)) {
+    n.workers <- max(1L, parallel::detectCores() %/% 2L, na.rm = TRUE)
+  }
+
+  # get umap, scrapper takes dimensions x observations
+  umap_data <- scrapper::runUmap(
+    t(data),
+    min.dist = 0.01,
+    initialize.seed = seed,
+    optimize.seed = seed,
+    num.threads = n.workers,
+    num.threads.optimize = n.workers
+  )
+  dimnames(umap_data) <- list(rownames(data), c("x", "y"))
   vrEmbeddings(
     object,
     assay = assay,

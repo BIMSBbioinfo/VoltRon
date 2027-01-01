@@ -10,6 +10,8 @@
     Cardinal `MSImagingExperiment` objects as pixel-based `tile` assays (#319).
 -   Added `getEmbeddingImage` (experimental) to add a color-coded embedding, e.g. the first three principal 
     components as RGB, to the image of a `tile` assay (#319).
+-   `getPCA` and `getUMAP` now use `scrapper` instead of `BiocSingular` and `uwot`, and `n.workers` sets the 
+    number of threads (half of the cores by default in `getUMAP`).
 
 # VoltRon 0.4.0
 

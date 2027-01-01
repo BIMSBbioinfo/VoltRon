@@ -31,10 +31,10 @@ SystemRequirements: OpenCV 4.8 (or higher): libopencv-dev (Debian, Ubuntu) or
                     opencv-devel (Fedora)
 Encoding: UTF-8
 biocViews:
-Imports: utils, methods, grDevices, data.table, Matrix, S4Vectors, 
+Imports: utils, methods, parallel, grDevices, data.table, Matrix, S4Vectors, 
          ids, RcppAnnoy, RANN, igraph, dplyr, ggplot2, ggrepel, ggpubr, 
          rjson, magick, EBImage, sp, rlang, shiny, shinyjs, stringr, 
-         BiocSingular, uwot, RCDT
+         scrapper, RCDT
 LinkingTo: Rcpp, RcppArmadillo (>= 0.4)
 Collate: 
     'RcppExports.R'
@@ -67,7 +67,6 @@ Suggests:
     basilisk,
     reticulate,
     DelayedArray,
-    BiocParallel,
     rhdf5,
     VoltRonStore (>= 0.2.0),
     ImageArray,

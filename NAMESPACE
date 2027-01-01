@@ -196,10 +196,6 @@ importClassesFrom(Matrix,dgCMatrix)
 importClassesFrom(Matrix,dgRMatrix)
 importClassesFrom(Matrix,dgeMatrix)
 importClassesFrom(data.table,data.table)
-importFrom(BiocSingular,
-  FastAutoParam,
-  runPCA
-)
 importFrom(EBImage,
   as.Image,
   colorMode,
@@ -350,6 +346,10 @@ importFrom(rlang,
   quo_text,
   sym
 )
+importFrom(scrapper,
+  runPca,
+  runUmap
+)
 importFrom(shiny,
   HTML,
   reactiveValuesToList,
@@ -394,5 +394,4 @@ importFrom(utils,
   read.table,
   write.table
 )
-importFrom(uwot,umap)
 useDynLib(VoltRon)
