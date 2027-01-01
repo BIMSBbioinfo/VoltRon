@@ -251,7 +251,7 @@ vrSpatialPlotVitessce <- function(
   }
 
   if (length(shiny.options) == 0) {
-    vc$widget(theme = "light")
+    w <- vc$widget(theme = "light")
   } else {
     if (!requireNamespace('rstudioapi')) {
       stop("Please install rstudioapi package!: install.packages('rstudioapi')")
@@ -266,6 +266,10 @@ vrSpatialPlotVitessce <- function(
       paste0(shiny.options[["host"]], ":", shiny.options[["port"]]),
       absolute = TRUE
     )
-    vc$widget(theme = "light", base_url = base, port = shiny.options[["port"]])
+    w <- vc$widget(theme = "light", base_url = base, port = shiny.options[["port"]])
   }
+  
+  # vitessceR always loads Vitessce JS 3.4.6 and does not expose the version
+  # w$x$js_package_version <- "4.3.4"
+  w
 }
