@@ -369,7 +369,7 @@ setGeneric("transferData", function(object, from, ...) {
 #' @param seed seed
 #' @param ... arguments passed to other methods.
 #'
-#' @importFrom BiocSingular runPCA FastAutoParam
+#' @importFrom scrapper runPca
 #'
 #' @rdname getPCA
 #' @export getPCA

@@ -11,7 +11,8 @@ getUMAP(
   dims = seq_len(30),
   umap.key = "umap",
   overwrite = FALSE,
-  seed = 1
+  seed = 1,
+  n.workers = NULL
 )
 }
 \arguments{
@@ -32,6 +33,9 @@ if NULL, the default assay will be used, see \link{vrMainAssay}.}
 should be overwritten in \link{vrEmbeddings}}
 
 \item{seed}{seed}
+
+\item{n.workers}{the number of threads used by \code{scrapper}, half of the available cores if NULL (default).
+Parallel optimization uses spinlocks, so it should not exceed the number of available CPUs.}
 }
 \description{
 calculate UMAP of the VoltRon objects

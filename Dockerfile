@@ -17,8 +17,8 @@ RUN R -e "install.packages(c('shiny', 'devtools', 'BiocManager'), repos='http://
 
 # Install VoltRon dependencies
 RUN R -e "install.packages(c('grDevices', 'data.table', 'RcppAnnoy', 'RANN', 'Matrix', 'dplyr', 'ggplot2', 'ggrepel', 'igraph', 'rjson', 'magick', 'ids', 'sp', 'reshape2', 'rlang', 'ggpubr', 'shinyjs'), repos='http://cran.rstudio.com/')"
-RUN R -e "install.packages(c('remotes', 'stringr', 'uwot'), repos='http://cran.rstudio.com/')"
-RUN R -e "BiocManager::install(c('EBImage', 'S4Arrays', 'BiocSingular'))"
+RUN R -e "install.packages(c('remotes', 'stringr'), repos='http://cran.rstudio.com/')"
+RUN R -e "BiocManager::install(c('EBImage', 'S4Arrays', 'scrapper'))"
 
 # set up java
 USER root
